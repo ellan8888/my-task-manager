@@ -1,0 +1,78 @@
+// lib/completeOrder.ts — tutup satu card order joki: tutup akun Roblox di RAM, hapus log egg, hapus card,
+// lalu (opsional) kabari Discord. Dipakai tombol "Selesai" (admin / pembeli) dan bot saat order
+// sudah SELESAI di Itemku (status 4). Server only.
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { removeFromRam } from "@/lib/ram";
+
+export type CompleteResult = {
+  order_id: string;
+  deleted: boolean;          // card benar-benar terhapus oleh panggilan ini
+  already_deleted?: boolean; // card sudah tidak ada sebelumnya
+  ram?: "closed" | "skipped_shared" | "failed" | "none";
+  error?: string;
+};
+
+type OrderRow = { order_id: string; roblox_username?: string | null };
+
+export async function completeOrderCard(
+  order: OrderRow,
+  by: string,
+  opts: { notifyDiscord?: boolean } = {},
+): Promise<CompleteResult> {
+  const orderId = order.order_id;
+  const res: CompleteResult = { order_id: orderId, deleted: false, ram: "none" };
+
+  // 1. Tutup akun Roblox — KECUALI akun yang sama masih dipakai card lain (pembeli dengan 2 order aktif)
+  const uname = (order.roblox_username || "").trim();
+  if (uname && uname !== "-") {
+    const { count: others } = await supabaseAdmin
+      .from("joki_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("roblox_username", uname)
+      .neq("order_id", orderId);
+    if ((others ?? 0) > 0) {
+      res.ram = "skipped_shared";
+    } else {
+      const ram = await removeFromRam(uname);
+      res.ram = ram.success ? "closed" : "failed";
+      if (!ram.success) console.error(`[CompleteOrder] Gagal close roblox ${uname}: ${ram.message}`);
+    }
+  }
+
+  // 2. Log egg order ini
+  try {
+    const { error } = await supabaseAdmin.from("eternal_egg_logs").delete().eq("order_id", orderId);
+    if (error) console.warn(`[CompleteOrder] Gagal hapus eternal_egg_logs ${orderId}:`, error.message);
+  } catch (e) {
+    console.error(`[CompleteOrder] Error hapus eternal_egg_logs ${orderId}:`, e);
+  }
+
+  // 3. Hapus card (idempotent)
+  const { error, count } = await supabaseAdmin
+    .from("joki_orders")
+    .delete({ count: "exact" })
+    .eq("order_id", orderId);
+  if (error) {
+    res.error = error.message;
+    return res;
+  }
+  if (!count) {
+    res.already_deleted = true;
+    return res;
+  }
+  res.deleted = true;
+  console.log(`[CompleteOrder] ✅ ${orderId} dihapus oleh ${by}`);
+
+  // 4. Kabar Discord (opsional)
+  const webhookUrl = process.env.DISCORD_WEBHOOK_ORDER || "";
+  if (opts.notifyDiscord !== false && webhookUrl) {
+    fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: `✅ **Order Selesai & Card Dihapus**\nOrder: \`${orderId}\`\nBy: **${by}**`,
+      }),
+    }).catch(() => {});
+  }
+  return res;
+}

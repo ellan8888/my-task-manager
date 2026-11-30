@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifySession } from "@/lib/auth";
-import { removeFromRam } from "@/lib/ram";
+import { completeOrderCard } from "@/lib/completeOrder";
+import { promoteQueue } from "@/lib/queuePromote";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 
@@ -73,75 +74,16 @@ export async function POST(request: Request) {
       }
     }
 
-    // === 1. CLOSE ROBLOX ===
-    // Dipanggil langsung (bukan lewat HTTP) — sebelumnya panggilan HTTP ditolak middleware (401)
-    if (order.roblox_username) {
-      const ram = await removeFromRam(order.roblox_username);
-      if (!ram.success) console.error(`[CompleteOrder] Gagal close roblox ${order.roblox_username}: ${ram.message}`);
+    // === Tutup Roblox, hapus log egg, hapus card, kabari Discord ===
+    const by = isAdmin ? "Admin" : "Buyer (auto)";
+    const r = await completeOrderCard(order, by);
+    if (r.error) {
+      return NextResponse.json({ success: false, message: r.error }, { status: 500 });
     }
-
-    try {
-      const { error: eggDeleteError, count: eggCount } = await supabaseAdmin
-        .from("eternal_egg_logs")
-        .delete({ count: "exact" })
-        .eq("order_id", order_id);
-
-      if (eggDeleteError) {
-        console.warn(
-          `[CompleteOrder] Gagal hapus eternal_egg_logs untuk ${order_id}:`,
-          eggDeleteError
-        );
-      } else {
-        console.log(
-          `[CompleteOrder] ✅ ${eggCount} eternal_egg_logs dihapus untuk ${order_id}`
-        );
-      }
-    } catch (err) {
-      console.error(
-        `[CompleteOrder] Error hapus eternal_egg_logs untuk ${order_id}:`,
-        err
-      );
+    if (r.already_deleted) {
+      return NextResponse.json({ success: true, message: "Order sudah dihapus", already_deleted: true });
     }
-
-    // === 2. DELETE CARD ===
-    const { error: deleteError, count } = await supabaseAdmin
-      .from("joki_orders")
-      .delete({ count: "exact" })
-      .eq("order_id", order_id);
-
-    if (deleteError) {
-      return NextResponse.json(
-        { success: false, message: deleteError.message },
-        { status: 500 }
-      );
-    }
-
-    // Idempotent — kalau 0 row affected, berarti udah dihapus
-    if (count === 0) {
-      return NextResponse.json({
-        success: true,
-        message: "Order sudah dihapus",
-        already_deleted: true,
-      });
-    }
-
-    console.log(
-      `[CompleteOrder] ✅ ${order_id} dihapus oleh ${isAdmin ? "Admin" : "Buyer (auto)"}`
-    );
-
-    // === 3. NOTIF DISCORD (opsional) ===
-    const webhookUrl = process.env.DISCORD_WEBHOOK_ORDER || "";
-    if (webhookUrl) {
-      fetch(webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: `✅ **Order Selesai & Card Dihapus**\nOrder: \`${order_id}\`\nBy: **${
-            isAdmin ? "Admin" : "Buyer (auto)"
-          }**`,
-        }),
-      }).catch(() => {});
-    }
+    await promoteQueue().catch((e) => console.error("[CompleteOrder] promote gagal:", e));
 
     return NextResponse.json({ success: true, message: "Order selesai" });
   } catch (err: any) {
