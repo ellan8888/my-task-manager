@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
   const { data: orders } = await supabaseAdmin
     .from("joki_orders")
-    .select("order_id, product, roblox_username, rf_slot, joki_name, ram_join_status")
+    .select("order_id, product, roblox_username, rf_slot, joki_name, ram_join_status, ram_join_at")
     .ilike("roblox_username", acc.username_lc.replace(/[%_\\]/g, "\\$&"))
     .eq("queue_status", "processing")
     .eq("completed", false)
@@ -39,6 +39,25 @@ export async function POST(request: Request) {
     .in("ram_join_status", ["joined", "failed"]);
   const order = orders?.[0];
   if (!order) return NextResponse.json({ success: true, action: "ignore" });
+
+  // Kejadian dari sesi LAMA (sebelum akun terakhir kali berhasil masuk game) → abaikan.
+  // Mencegah join ulang berulang dari jendela lama yang masih menampilkan "Disconnected".
+  const at = Date.parse(String(body.at ?? ""));
+  if (
+    Number.isFinite(at) &&
+    order.ram_join_status === "joined" &&
+    order.ram_join_at &&
+    new Date(order.ram_join_at).getTime() > at + 5_000
+  ) {
+    return NextResponse.json({ success: true, action: "ignore" });
+  }
+  // Join ulang sedang antre / berjalan → jangan menambah antrean
+  const { count: active } = await supabaseAdmin
+    .from("ram_join_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("order_id", order.order_id)
+    .in("status", ["queued", "launching"]);
+  if ((active ?? 0) > 0) return NextResponse.json({ success: true, action: "ignore" });
 
   const what =
     kind === "crash" ? "Roblox tertutup tiba-tiba" : kind === "elsewhere" ? `akun dibuka di tempat lain (Error ${code})` : `terputus (Error ${code || "?"})`;
