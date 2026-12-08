@@ -34,9 +34,13 @@ export async function completeOrderCard(
     if ((others ?? 0) > 0) {
       res.ram = "skipped_shared";
     } else {
+      // a) Bot di PC menutup jendela Roblox akun ini (lewat pembantu Administrator, berdasarkan log Roblox).
+      //    Tidak bergantung pada RAM modifikasi → tetap jalan di RAM versi resmi.
+      const closeQueued = await queueRobloxClose(uname, by);
+      // b) Hapus akun dari RAM (API RemoveAccount — tambahan kita di RAM)
       const ram = await removeFromRam(uname);
-      res.ram = ram.success ? "closed" : "failed";
-      if (!ram.success) console.error(`[CompleteOrder] Gagal close roblox ${uname}: ${ram.message}`);
+      res.ram = ram.success || closeQueued ? "closed" : "failed";
+      if (!ram.success) console.error(`[CompleteOrder] Gagal hapus akun ${uname} dari RAM: ${ram.message}`);
     }
   }
 
@@ -85,4 +89,27 @@ export async function completeOrderCard(
     }).catch(() => {});
   }
   return res;
+}
+
+/** Masukkan perintah "tutup jendela Roblox" untuk bot. true kalau UserID akunnya dikenal dari daftar akun RAM. */
+async function queueRobloxClose(username: string, by: string): Promise<boolean> {
+  try {
+    const { data: acc } = await supabaseAdmin
+      .from("ram_accounts")
+      .select("user_id")
+      .eq("username_lc", username.toLowerCase())
+      .maybeSingle();
+    if (!acc?.user_id) return false;
+    const { error } = await supabaseAdmin
+      .from("ram_commands")
+      .insert({ kind: "close", user_id: String(acc.user_id), requested_by: by });
+    if (error) {
+      console.warn(`[CompleteOrder] Gagal antre tutup Roblox ${username}:`, error.message);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn(`[CompleteOrder] Gagal antre tutup Roblox ${username}:`, e);
+    return false;
+  }
 }

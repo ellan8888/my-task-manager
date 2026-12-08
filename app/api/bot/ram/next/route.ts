@@ -23,8 +23,11 @@ export async function POST(request: Request) {
     .from("ram_commands")
     .update({ taken_at: new Date().toISOString() })
     .is("taken_at", null)
-    .select("kind");
-  if (cmds?.length) arrange = cmds.some((c) => c.kind === "arrange_all") ? "all" : "visible";
+    .select("kind, user_id");
+  const arr = (cmds ?? []).filter((c) => c.kind === "arrange" || c.kind === "arrange_all");
+  if (arr.length) arrange = arr.some((c) => c.kind === "arrange_all") ? "all" : "visible";
+  // Perintah "tutup jendela Roblox akun ini" (order selesai) — UserID unik
+  const close = [...new Set((cmds ?? []).filter((c) => c.kind === "close" && c.user_id).map((c) => String(c.user_id)))];
 
   const { data, error } = await supabaseAdmin.rpc("ram_join_claim");
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
@@ -50,6 +53,7 @@ export async function POST(request: Request) {
       success: true,
       auto_queued: autoQueued,
       arrange,
+      close,
       // RAM mencocokkan nama akun persis (huruf besar/kecil) → pakai ejaan dari RAM
       job: {
         ...job,
@@ -81,6 +85,7 @@ export async function POST(request: Request) {
         success: true,
         auto_queued: autoQueued,
         arrange,
+      close,
         job: null,
         shot_request: { order_id: shot.order_id, username: acc.username, user_id: String(acc.user_id) },
       });
@@ -89,5 +94,5 @@ export async function POST(request: Request) {
       .update({ ram_shot_error: "Akun tidak ada di RAM" })
       .eq("order_id", shot.order_id);
   }
-  return NextResponse.json({ success: true, auto_queued: autoQueued, arrange, job: null });
+  return NextResponse.json({ success: true, auto_queued: autoQueued, arrange, close, job: null });
 }
