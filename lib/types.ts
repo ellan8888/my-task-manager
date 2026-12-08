@@ -55,6 +55,18 @@ export type JokiOrder = {
   my_note?: string | null;
   /** Nomor HP Redfinger yang dipakai order ini */
   rf_slot?: number | null;
+  /** Join game lewat RAM: queued | launching | joined | failed | unmapped */
+  ram_join_status?: string | null;
+  ram_join_error?: string | null;
+  ram_join_at?: string | null;
+  ram_autojoin_at?: string | null;
+};
+
+/** Data RAM untuk card: akun yang ada di RAM + pemetaan game → Place ID */
+export type RamInfo = {
+  fresh: boolean;
+  usernames: Set<string>;
+  games: import("@/lib/ramJoinShared").RobloxGame[];
 };
 
 export type CurrentUser = {

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import type { JokiOrder, RamAccount } from "@/lib/types";
+import type { JokiOrder, RamAccount, RamInfo } from "@/lib/types";
+import { gameFromProduct, resolveGame } from "@/lib/ramJoinShared";
 import { useToast } from "@/app/components/ToastProvider";
 import { Skeleton } from "@/app/components/Skeleton";
 
@@ -342,6 +343,83 @@ function RfSlot({ order }: { order: JokiOrder }) {
   );
 }
 
+const timeHm = (iso: string) =>
+  new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+/** Join game lewat RAM — tampil kalau username card ada di RAM (dan order tidak di HP Redfinger). */
+function RamJoin({ order, ram }: { order: JokiOrder; ram?: RamInfo }) {
+  const toast = useToast();
+  const [sending, setSending] = useState(false);
+  if (!ram || order.rf_slot != null) return null;
+
+  const uname = (order.roblox_username || "").trim();
+  const inRam = ram.fresh && !!uname && ram.usernames.has(uname.toLowerCase());
+  const gameName = gameFromProduct(order.product);
+  const game = resolveGame(order.product, ram.games);
+  const st = order.ram_join_status ?? null;
+  const busy = sending || st === "queued" || st === "launching";
+
+  // Game di judul belum ada di tabel → beri tahu (walau akun belum ada di RAM), supaya bisa dipetakan dulu
+  if (!game) {
+    if (!gameName || !inRam) return null;
+    return (
+      <div className="mx-4 md:mx-5 mb-2 mt-1 px-3.5 py-2 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
+        <i className="fa-solid fa-triangle-exclamation shrink-0"></i>
+        <span className="min-w-0">
+          Game <b>{gameName}</b> belum dipetakan ke Place ID — join otomatis dilewati. Tambahkan di halaman Game Roblox.
+        </span>
+      </div>
+    );
+  }
+  if (!inRam) return null;
+
+  const join = async () => {
+    setSending(true);
+    try {
+      const res = await fetch("/api/ram/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order_id: order.order_id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) toast.error(data.message || "Gagal memasukkan ke antrean join");
+      else toast.success(`${uname} masuk antrean join ${data.game}`);
+    } catch {
+      toast.error("Gagal menghubungi server");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  let note: ReactNode = null;
+  if (st === "queued") note = <span className="text-slate-500 dark:text-slate-400">Menunggu giliran join…</span>;
+  else if (st === "launching") note = <span className="text-violet-600 dark:text-violet-400">Sedang masuk game…</span>;
+  else if (st === "joined" && order.ram_join_at)
+    note = <span className="text-emerald-600 dark:text-emerald-400">Masuk game {timeHm(order.ram_join_at)}</span>;
+  else if (st === "failed")
+    note = <span className="text-rose-600 dark:text-rose-400 truncate" title={order.ram_join_error || ""}>Gagal: {order.ram_join_error || "tidak masuk game"}</span>;
+
+  return (
+    <div className="mx-4 md:mx-5 mb-2 mt-1 px-3.5 py-2 rounded-xl border border-emerald-100 dark:border-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-500/5 flex items-center gap-2 text-xs">
+      <i className="fa-solid fa-gamepad text-emerald-600 dark:text-emerald-400 shrink-0"></i>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{game.name}</span>
+        {note}
+      </div>
+      <button
+        type="button"
+        onClick={join}
+        disabled={busy}
+        className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5 transition disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.97]"
+        title="Jalankan akun ini di RAM dan masuk ke server publik game"
+      >
+        <i className={`fa-solid ${busy ? "fa-spinner fa-spin" : "fa-right-to-bracket"} text-[11px]`}></i>
+        {busy ? "Antre…" : "Join Game"}
+      </button>
+    </div>
+  );
+}
+
 /** Catatan pribadi penjoki — klik untuk tulis / ubah, tersimpan di joki_orders.my_note */
 function MyNote({ order }: { order: JokiOrder }) {
   const saved = order.my_note ?? "";
@@ -510,6 +588,8 @@ type Props = {
   /** Minta bot ambil ulang data order dari link Itemku */
   handleRefetchOrder?: (order: JokiOrder) => void;
   isRefetching?: boolean;
+  /** Akun di RAM + pemetaan game (tombol Join Game) */
+  ramInfo?: RamInfo;
 };
 
 export default function JokiOrderCard({
@@ -531,6 +611,7 @@ export default function JokiOrderCard({
   isUsernameUsedInOtherCards,
   handleRefetchOrder,
   isRefetching = false,
+  ramInfo,
 }: Props) {
   const toast = useToast();
   const isCompletedByBot = isDoneByBot(order);
@@ -863,6 +944,7 @@ export default function JokiOrderCard({
       {/* ═══ CATATAN SAYA (bisa diedit, bukan dari Itemku) ═══ */}
       {/* Tetap tampil walaupun card sudah pudar (selesai bot) */}
       <RfSlot order={order} />
+      {!isCompletedByBot && <RamJoin order={order} ram={ramInfo} />}
       <MyNote order={order} />
 
       {/* ═══ BOT SEDANG PROSES ═══ */}

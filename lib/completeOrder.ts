@@ -47,6 +47,13 @@ export async function completeOrderCard(
     console.error(`[CompleteOrder] Error hapus eternal_egg_logs ${orderId}:`, e);
   }
 
+  // 2b. Antrean join game yang belum jalan untuk order ini tidak berlaku lagi
+  await supabaseAdmin
+    .from("ram_join_jobs")
+    .update({ status: "cancelled", error: "Order selesai", finished_at: new Date().toISOString() })
+    .eq("order_id", orderId)
+    .eq("status", "queued");
+
   // 3. Hapus card (idempotent)
   const { error, count } = await supabaseAdmin
     .from("joki_orders")

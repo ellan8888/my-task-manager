@@ -228,6 +228,13 @@ const isEllan = currentUser?.username?.toLowerCase() === "ellan";
         { href: "/joki", icon: "fa-list-check", label: "Daftar Order Jokian", active: pathname === "/joki" },
         { href: "/queue", icon: "fa-list-ol", label: "Queue Jokian", active: pathname === "/queue", badge: "Live" },
         {
+          href: "/admin/game-roblox",
+          icon: "fa-gamepad",
+          label: "Game Roblox",
+          active: pathname === "/admin/game-roblox",
+          superadminOnly: true,
+        },
+        {
           href: "/admin/order-gagal",
           icon: "fa-triangle-exclamation",
           label: "Order Gagal",

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useOrdersChanged } from "@/app/hooks/useOrdersChanged";
 import { useCurrentUser } from "@/app/hooks/useCurrentUser";
-import type { JokiOrder, RamAccount } from "@/lib/types";
+import type { JokiOrder, RamAccount, RamInfo } from "@/lib/types";
 import AppShell from "@/app/components/AppShell";
 import { ConfirmDialog, useConfirm } from "@/app/components/ConfirmDialog";
 import JokiOrderCard, { isProgressOrder, isDoneByBot, isBotProcessing } from "@/app/components/JokiOrderCard";
@@ -81,6 +81,8 @@ export default function JokiPage() {
 
   const [editingUsername, setEditingUsername] = useState<{ orderId: number; value: string } | null>(null);
   const [ramAccounts, setRamAccounts] = useState<RamAccount[]>([]);
+  // Akun di RAM + pemetaan game (tombol Join Game) — salinan yang dikirim bot di PC
+  const [ramInfo, setRamInfo] = useState<RamInfo | undefined>(undefined);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
 
   const [search, setSearch] = useState("");
@@ -126,6 +128,22 @@ export default function JokiPage() {
   useEffect(() => {
     if (!currentUser) return;
     loadJokiOrders();
+  }, [currentUser]);
+
+  const loadRamInfo = () =>
+    fetch("/api/ram/status", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success)
+          setRamInfo({ fresh: !!d.ram_fresh, usernames: new Set<string>(d.ram_usernames ?? []), games: d.games ?? [] });
+      })
+      .catch(() => {});
+
+  useEffect(() => {
+    if (!currentUser) return;
+    loadRamInfo();
+    const t = setInterval(loadRamInfo, 45_000);
+    return () => clearInterval(t);
   }, [currentUser]);
 
   // Muat ulang setiap ada perubahan order (sinyal realtime tanpa data)
@@ -455,6 +473,7 @@ export default function JokiPage() {
       isUsernameUsedInOtherCards={isUsernameUsedInOtherCards}
       handleRefetchOrder={handleRefetchOrder}
       isRefetching={refetchingOrders.has(order.id)}
+      ramInfo={ramInfo}
     />
   );
 
