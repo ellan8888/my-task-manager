@@ -1,40 +1,25 @@
+// app/api/get-accounts/route.ts — daftar akun di Roblox Account Manager (RAM) untuk halaman joki.
+// Dibaca dari tabel ram_accounts yang dikirim bot di PC (ram_join.py, tiap berubah), BUKAN langsung ke RAM lewat
+// tunnel: RAM resmi 3.7.2 mewajibkan password web server, dan password itu cukup disimpan di PC saja.
 import { NextResponse } from "next/server";
-import { getEndpoint } from "@/lib/botEndpoints";
+import { getSession } from "@/lib/auth";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
-export async function GET() {
-  try {
-    const ramUrl = await getEndpoint("ram");          // dari PC (ram_tunnel.py), cadangan env RAM_TUNNEL_URL
-    const ramPassword = process.env.RAM_PASSWORD;
+export const dynamic = "force-dynamic";
 
-    if (!ramUrl) {
-      return NextResponse.json(
-        { success: false, message: "Alamat tunnel RAM belum ada — nyalakan ram_tunnel.py di PC", accounts: [] },
-        { status: 500 }
-      );
-    }
-
-    let targetUrl = `${ramUrl}/GetAccountsList`;
-    if (ramPassword && ramPassword.length >= 6) {
-      targetUrl += `?Password=${encodeURIComponent(ramPassword)}`;
-    }
-
-    const res = await fetch(targetUrl, {
-      method: "GET",
-      headers: { "Content-Type": "text/plain" },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    const data = await res.json();
-
-    return NextResponse.json({
-      success: res.ok,
-      accounts: Array.isArray(data) ? data : [],
-    });
-  } catch (error: any) {
-    console.error("Error fetching accounts:", error);
-    return NextResponse.json(
-      { success: false, message: error.message || "Gagal fetch accounts", accounts: [] },
-      { status: 500 }
-    );
+export async function GET(request: Request) {
+  if (!getSession(request)) {
+    return NextResponse.json({ success: false, message: "Unauthorized", accounts: [] }, { status: 401 });
   }
+  const { data, error } = await supabaseAdmin
+    .from("ram_accounts")
+    .select("username, user_id")
+    .order("username_lc", { ascending: true });
+  if (error) {
+    return NextResponse.json({ success: false, message: error.message, accounts: [] }, { status: 500 });
+  }
+  return NextResponse.json({
+    success: true,
+    accounts: (data ?? []).map((a) => ({ Username: a.username, UserID: Number(a.user_id ?? 0), Alias: "", Group: "" })),
+  });
 }
