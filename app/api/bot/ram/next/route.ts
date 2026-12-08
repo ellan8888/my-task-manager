@@ -17,6 +17,15 @@ export async function POST(request: Request) {
     console.error("[RAM next] join otomatis gagal:", e);
   }
 
+  // Perintah "susun jendela" yang menunggu (diambil sekali, perintah ganda digabung)
+  let arrange: "all" | "visible" | null = null;
+  const { data: cmds } = await supabaseAdmin
+    .from("ram_commands")
+    .update({ taken_at: new Date().toISOString() })
+    .is("taken_at", null)
+    .select("kind");
+  if (cmds?.length) arrange = cmds.some((c) => c.kind === "arrange_all") ? "all" : "visible";
+
   const { data, error } = await supabaseAdmin.rpc("ram_join_claim");
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   const job = Array.isArray(data) ? data[0] : null;
@@ -40,6 +49,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       auto_queued: autoQueued,
+      arrange,
       // RAM mencocokkan nama akun persis (huruf besar/kecil) → pakai ejaan dari RAM
       job: {
         ...job,
@@ -70,6 +80,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         auto_queued: autoQueued,
+        arrange,
         job: null,
         shot_request: { order_id: shot.order_id, username: acc.username, user_id: String(acc.user_id) },
       });
@@ -78,5 +89,5 @@ export async function POST(request: Request) {
       .update({ ram_shot_error: "Akun tidak ada di RAM" })
       .eq("order_id", shot.order_id);
   }
-  return NextResponse.json({ success: true, auto_queued: autoQueued, job: null });
+  return NextResponse.json({ success: true, auto_queued: autoQueued, arrange, job: null });
 }

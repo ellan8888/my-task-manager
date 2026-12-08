@@ -130,6 +130,23 @@ export default function JokiPage() {
     loadJokiOrders();
   }, [currentUser]);
 
+  const [arranging, setArranging] = useState(false);
+  const arrangeWindows = async () => {
+    setArranging(true);
+    try {
+      const res = await fetch("/api/ram/arrange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) toast.error(d.message || "Gagal mengirim perintah ke PC");
+      else toast.success("Jendela Roblox akan disusun dalam beberapa detik");
+    } finally {
+      setArranging(false);
+    }
+  };
+
   const loadRamInfo = () =>
     fetch("/api/ram/status", { cache: "no-store" })
       .then((r) => r.json())
@@ -517,6 +534,18 @@ export default function JokiPage() {
           </PillTabs>
           </div>
           <div className="flex items-center space-x-3">
+            {ramInfo?.fresh && (
+              <button
+                type="button"
+                onClick={arrangeWindows}
+                disabled={arranging}
+                title="Susun jendela Roblox di PC bertumpuk miring (tombol pintas di PC: Ctrl+Alt+S)"
+                className="press shrink-0 h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-violet-600 hover:border-violet-300 dark:hover:border-violet-500/40 text-sm font-semibold flex items-center gap-2 disabled:opacity-60"
+              >
+                <i className={`fa-solid ${arranging ? "fa-spinner fa-spin" : "fa-layer-group"} text-xs`}></i>
+                <span className="hidden sm:inline">Susun jendela</span>
+              </button>
+            )}
             <SearchInput value={search} onChange={setSearch} placeholder="Cari username / order ID..." />
             <ViewToggle view={view} onChange={setView} />
           </div>
