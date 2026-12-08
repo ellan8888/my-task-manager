@@ -3,8 +3,8 @@
 // Hanya untuk card yang masih processing, di-join lewat RAM, dan tidak di HP Redfinger:
 //   • disconnect / crash → join ulang otomatis (maks. MAX_PER_HOUR kali per jam per card)
 //   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → TIDAK join ulang, kabari penjoki
-//   • cheat (di-kick anti-cheat game, mis. "removed for cheating | CODE BAC-…") → TIDAK join ulang (bisa berujung
-//     banned di akun pembeli), kabari penjoki beserta pesan kick-nya
+//   • cheat (di-kick anti-cheat game, mis. "removed for cheating | CODE BAC-…") → tetap join ulang seperti terputus
+//     biasa (keputusan pemilik), hanya catatannya di card yang berbeda
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
@@ -69,30 +69,18 @@ export async function POST(request: Request) {
   if ((active ?? 0) > 0) return NextResponse.json({ success: true, action: "ignore" });
 
   const what =
-    kind === "crash" ? "Roblox tertutup tiba-tiba" : kind === "elsewhere" ? `akun dibuka di tempat lain (Error ${code})` : `terputus (Error ${code || "?"})`;
+    kind === "crash"
+      ? "Roblox tertutup tiba-tiba"
+      : kind === "elsewhere"
+        ? `akun dibuka di tempat lain (Error ${code})`
+        : kind === "cheat"
+          ? `di-kick anti-cheat${kickMsg.match(/BAC-\d+/) ? ` (${kickMsg.match(/BAC-\d+/)![0]})` : ""}`
+          : `terputus (Error ${code || "?"})`;
   const now = new Date().toISOString();
   const tell = (title: string, text: string) =>
     notify({ to: [...new Set([order.joki_name, "ellan"].filter(Boolean) as string[])], title, body: text, url: "/joki", kind: "joki" }).catch(
       () => {},
     );
-
-  if (kind === "cheat") {
-    await supabaseAdmin
-      .from("joki_orders")
-      .update({
-        ram_drop_note: `${hm()} · di-kick anti-cheat — tidak join ulang`,
-        ram_drop_at: now,
-        ram_join_status: "failed",
-        ram_join_error: `Di-kick anti-cheat: ${kickMsg || "removed for cheating"}`,
-        ram_join_at: now,
-      })
-      .eq("order_id", order.order_id);
-    await tell(
-      `${acc.username} di-kick anti-cheat`,
-      `${kickMsg || "Removed for cheating"}. Tidak dijoin ulang otomatis supaya akun pembeli tidak kena banned — cek dulu sebelum join lagi.`,
-    );
-    return NextResponse.json({ success: true, action: "notify" });
-  }
 
   if (kind === "elsewhere") {
     await supabaseAdmin
