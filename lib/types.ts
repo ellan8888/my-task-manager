@@ -64,6 +64,7 @@ export type JokiOrder = {
   ram_shot_path?: string | null;
   ram_shot_at?: string | null;
   ram_shot_error?: string | null;
+  ram_shot_requested_at?: string | null;
 };
 
 /** Data RAM untuk card: akun yang ada di RAM + pemetaan game → Place ID */

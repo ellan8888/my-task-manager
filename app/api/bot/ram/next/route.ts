@@ -50,5 +50,33 @@ export async function POST(request: Request) {
       },
     });
   }
+  // Tidak ada antrean join → ada permintaan foto ulang?
+  const { data: shot } = await supabaseAdmin
+    .from("joki_orders")
+    .select("order_id, roblox_username")
+    .not("ram_shot_requested_at", "is", null)
+    .is("ram_shot_path", null)
+    .eq("completed", false)
+    .limit(1)
+    .maybeSingle();
+  if (shot) {
+    await supabaseAdmin.from("joki_orders").update({ ram_shot_requested_at: null }).eq("order_id", shot.order_id);
+    const { data: acc } = await supabaseAdmin
+      .from("ram_accounts")
+      .select("username, user_id")
+      .eq("username_lc", String(shot.roblox_username || "").toLowerCase())
+      .maybeSingle();
+    if (acc?.user_id)
+      return NextResponse.json({
+        success: true,
+        auto_queued: autoQueued,
+        job: null,
+        shot_request: { order_id: shot.order_id, username: acc.username, user_id: String(acc.user_id) },
+      });
+    await supabaseAdmin
+      .from("joki_orders")
+      .update({ ram_shot_error: "Akun tidak ada di RAM" })
+      .eq("order_id", shot.order_id);
+  }
   return NextResponse.json({ success: true, auto_queued: autoQueued, job: null });
 }

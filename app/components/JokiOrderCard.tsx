@@ -422,14 +422,46 @@ function RamJoin({ order, ram }: { order: JokiOrder; ram?: RamInfo }) {
 
 /** Foto bukti akun sudah masuk game (diambil bot) — klik untuk lihat besar. Pembeli melihat foto yang sama. */
 function JoinShot({ order }: { order: JokiOrder }) {
+  const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   if (!order.ram_shot_at) {
-    if (!order.ram_shot_error || order.ram_join_status !== "joined") return null;
+    if (order.ram_join_status !== "joined") return null;
+    if (order.ram_shot_requested_at)
+      return (
+        <p className="mx-4 md:mx-5 mb-2 -mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+          <i className="fa-solid fa-spinner fa-spin text-[10px]"></i>
+          Menunggu bot memotret…
+        </p>
+      );
+    if (!order.ram_shot_error) return null;
+    const retry = async () => {
+      setAsking(true);
+      try {
+        const res = await fetch("/api/ram/shot-retry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: order.order_id }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.success) toast.error(d.message || "Gagal meminta foto ulang");
+      } finally {
+        setAsking(false);
+      }
+    };
     return (
-      <p className="mx-4 md:mx-5 mb-2 -mt-1 text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-        <i className="fa-solid fa-camera text-[10px]"></i>
-        Foto gagal: {order.ram_shot_error}
-      </p>
+      <div className="mx-4 md:mx-5 mb-2 -mt-1 text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+        <i className="fa-solid fa-camera text-[10px] shrink-0"></i>
+        <span className="min-w-0 truncate" title={order.ram_shot_error}>Foto gagal: {order.ram_shot_error}</span>
+        <button
+          type="button"
+          onClick={retry}
+          disabled={asking}
+          className="shrink-0 font-bold text-violet-600 dark:text-violet-400 hover:underline disabled:opacity-50"
+        >
+          Ambil foto lagi
+        </button>
+      </div>
     );
   }
   const src = `/api/queue/shot/${encodeURIComponent(order.order_id)}?v=${encodeURIComponent(order.ram_shot_at)}`;
