@@ -28,13 +28,19 @@ export async function POST(request: Request) {
       .eq("order_id", job.order_id);
     const { data: acc } = await supabaseAdmin
       .from("ram_accounts")
-      .select("user_id")
+      .select("username, user_id")
       .eq("username_lc", String(job.username).toLowerCase())
       .maybeSingle();
     return NextResponse.json({
       success: true,
       auto_queued: autoQueued,
-      job: { ...job, place_id: String(job.place_id), user_id: acc?.user_id ? String(acc.user_id) : null },
+      // RAM mencocokkan nama akun persis (huruf besar/kecil) → pakai ejaan dari RAM
+      job: {
+        ...job,
+        username: acc?.username ?? job.username,
+        place_id: String(job.place_id),
+        user_id: acc?.user_id ? String(acc.user_id) : null,
+      },
     });
   }
   return NextResponse.json({ success: true, auto_queued: autoQueued, job: null });
