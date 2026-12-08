@@ -60,6 +60,7 @@ type QueueOrder = {
   target_count: number | null;          // ← TAMBAH
   target_unit: string | null;
   ram_shot_at?: string | null; // foto bukti akun sudah masuk game
+  ram_downtime_sec?: number | null; // waktu tambahan karena akun sempat terputus
 };
 
 function formatShortNumber(n: number): string {
@@ -576,6 +577,14 @@ useEffect(() => {
             </h2>
             <p className="text-sm text-slate-400">{statusConfig.subtitle}</p>
           </div>
+          )}
+
+          {/* Waktu tambahan karena akun sempat terputus */}
+          {!isCompleted && (order.ram_downtime_sec ?? 0) >= 60 && (
+            <p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
+              <i className="fa-solid fa-clock-rotate-left text-emerald-500"></i>
+              Waktu joki sudah ditambah {Math.round((order.ram_downtime_sec ?? 0) / 60)} menit karena akun sempat terputus
+            </p>
           )}
 
           {/* 📸 Foto bukti akun sudah masuk game (diambil otomatis) */}

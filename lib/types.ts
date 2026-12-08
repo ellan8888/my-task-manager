@@ -70,6 +70,9 @@ export type JokiOrder = {
   ram_drop_at?: string | null;
   ram_shot_sent_at?: string | null;
   ram_shot_chat_error?: string | null;
+  /** Akun terputus sejak (belum masuk lagi) & total waktu yang sudah diganti (detik) */
+  ram_down_since?: string | null;
+  ram_downtime_sec?: number | null;
 };
 
 /** Data RAM untuk card: akun yang ada di RAM + pemetaan game → Place ID */

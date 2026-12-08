@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
   const { data: orders } = await supabaseAdmin
     .from("joki_orders")
-    .select("order_id, product, roblox_username, rf_slot, joki_name, ram_join_status, ram_join_at")
+    .select("order_id, product, roblox_username, rf_slot, joki_name, ram_join_status, ram_join_at, ram_down_since")
     .ilike("roblox_username", acc.username_lc.replace(/[%_\\]/g, "\\$&"))
     .eq("queue_status", "processing")
     .eq("completed", false)
@@ -97,6 +97,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, action: "notify" });
   }
 
+  // Mulai menghitung waktu yang hilang (diganti saat akun berhasil masuk lagi) — pakai jam dari log Roblox
+  const downSince = order.ram_down_since ?? new Date(Number.isFinite(at) && at < Date.now() ? at : Date.now()).toISOString();
+
   const since = new Date(Date.now() - 3600_000).toISOString();
   const { count } = await supabaseAdmin
     .from("ram_join_jobs")
@@ -110,6 +113,7 @@ export async function POST(request: Request) {
       .update({
         ram_drop_note: `${hm()} · ${what} — sudah ${MAX_PER_HOUR}x dalam 1 jam, join ulang dihentikan`,
         ram_drop_at: now,
+        ram_down_since: downSince,
         ram_join_status: "failed",
         ram_join_error: `Terlempar ${MAX_PER_HOUR}x dalam 1 jam — cek akunnya`,
         ram_join_at: now,
@@ -126,6 +130,7 @@ export async function POST(request: Request) {
     .update({
       ram_drop_note: `${hm()} · ${what} — ${r.ok ? "join ulang" : r.message}`,
       ram_drop_at: now,
+      ram_down_since: downSince,
     })
     .eq("order_id", order.order_id);
   return NextResponse.json({ success: true, action: r.ok ? "rejoin" : `skip: ${r.message}` });

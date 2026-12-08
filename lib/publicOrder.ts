@@ -25,6 +25,7 @@ export const PUBLIC_ORDER_COLUMNS = [
   "counted_rarities",
   "bonus_rarities",
   "ram_shot_at", // foto bukti masuk game (gambarnya lewat /api/queue/shot/[order_id])
+  "ram_downtime_sec", // total waktu yang ditambahkan karena akun sempat terputus
 ].join(", ");
 
 /** Nama topik broadcast Supabase Realtime saat joki_orders berubah (lihat sql/017). */
