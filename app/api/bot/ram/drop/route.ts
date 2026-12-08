@@ -51,6 +51,15 @@ export async function POST(request: Request) {
   ) {
     return NextResponse.json({ success: true, action: "ignore" });
   }
+  // Error 273 tepat saat kita sendiri menjalankan akun ini (jendela lama ditendang oleh jendela baru) → abaikan
+  if (
+    kind === "elsewhere" &&
+    Number.isFinite(at) &&
+    order.ram_join_at &&
+    Math.abs(new Date(order.ram_join_at).getTime() - at) < 120_000
+  ) {
+    return NextResponse.json({ success: true, action: "ignore" });
+  }
   // Join ulang sedang antre / berjalan → jangan menambah antrean
   const { count: active } = await supabaseAdmin
     .from("ram_join_jobs")
