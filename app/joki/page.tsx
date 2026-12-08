@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useOrdersChanged } from "@/app/hooks/useOrdersChanged";
+import { RAM_ACCOUNTS_CHANGED_TOPIC } from "@/lib/publicOrder";
 import { useCurrentUser } from "@/app/hooks/useCurrentUser";
 import type { JokiOrder, RamAccount, RamInfo } from "@/lib/types";
 import AppShell from "@/app/components/AppShell";
@@ -159,9 +160,15 @@ export default function JokiPage() {
   useEffect(() => {
     if (!currentUser) return;
     loadRamInfo();
-    const t = setInterval(loadRamInfo, 45_000);
-    return () => clearInterval(t);
   }, [currentUser]);
+
+  // Akun ditambah/dihapus di RAM → tombol Join Game langsung muncul/hilang (sinyal realtime, sql/045).
+  // Cadangan: cek ulang tiap 45 dtk saat tab terlihat.
+  useOrdersChanged(() => loadRamInfo(), {
+    enabled: !!currentUser,
+    fallbackMs: 45_000,
+    topic: RAM_ACCOUNTS_CHANGED_TOPIC,
+  });
 
   // Muat ulang setiap ada perubahan order (sinyal realtime tanpa data)
   useOrdersChanged(() => loadJokiOrders(), { enabled: !!currentUser });

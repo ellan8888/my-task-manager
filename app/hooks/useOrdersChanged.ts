@@ -13,7 +13,10 @@ import { ORDERS_CHANGED_TOPIC } from "@/lib/publicOrder";
  *
  * Cadangan: cek ulang tiap `fallbackMs` saat tab terlihat, dan saat tab dibuka lagi.
  */
-export function useOrdersChanged(onChange: () => void, { enabled = true, fallbackMs = 60_000 } = {}) {
+export function useOrdersChanged(
+  onChange: () => void,
+  { enabled = true, fallbackMs = 60_000, topic = ORDERS_CHANGED_TOPIC }: { enabled?: boolean; fallbackMs?: number; topic?: string } = {},
+) {
   const cb = useRef(onChange);
   useEffect(() => {
     cb.current = onChange;
@@ -29,7 +32,7 @@ export function useOrdersChanged(onChange: () => void, { enabled = true, fallbac
     };
 
     const channel = supabase
-      .channel(ORDERS_CHANGED_TOPIC)
+      .channel(topic)
       .on("broadcast", { event: "changed" }, fire)
       .subscribe();
 
@@ -47,5 +50,5 @@ export function useOrdersChanged(onChange: () => void, { enabled = true, fallbac
       document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(channel);
     };
-  }, [enabled, fallbackMs]);
+  }, [enabled, fallbackMs, topic]);
 }
