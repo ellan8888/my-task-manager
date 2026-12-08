@@ -60,6 +60,10 @@ export type JokiOrder = {
   ram_join_error?: string | null;
   ram_join_at?: string | null;
   ram_autojoin_at?: string | null;
+  /** Foto bukti masuk game (diambil bot 20 dtk setelah join) */
+  ram_shot_path?: string | null;
+  ram_shot_at?: string | null;
+  ram_shot_error?: string | null;
 };
 
 /** Data RAM untuk card: akun yang ada di RAM + pemetaan game → Place ID */

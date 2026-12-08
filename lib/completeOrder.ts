@@ -3,6 +3,7 @@
 // sudah SELESAI di Itemku (status 4). Server only.
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { removeFromRam } from "@/lib/ram";
+import { removeShots } from "@/lib/joinShot";
 
 export type CompleteResult = {
   order_id: string;
@@ -68,6 +69,8 @@ export async function completeOrderCard(
     return res;
   }
   res.deleted = true;
+  // foto bukti masuk game ikut dihapus
+  await removeShots(orderId).catch((e) => console.warn(`[CompleteOrder] Gagal hapus foto join ${orderId}:`, e));
   console.log(`[CompleteOrder] ✅ ${orderId} dihapus oleh ${by}`);
 
   // 4. Kabar Discord (opsional)

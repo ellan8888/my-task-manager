@@ -26,6 +26,12 @@ export async function POST(request: Request) {
       .from("joki_orders")
       .update({ ram_join_status: "launching", ram_join_error: null, ram_join_at: new Date().toISOString() })
       .eq("order_id", job.order_id);
+    // foto bukti masuk game hanya sekali per card (join ulang tidak memotret lagi)
+    const { data: ord } = await supabaseAdmin
+      .from("joki_orders")
+      .select("ram_shot_path")
+      .eq("order_id", job.order_id)
+      .maybeSingle();
     const { data: acc } = await supabaseAdmin
       .from("ram_accounts")
       .select("username, user_id")
@@ -40,6 +46,7 @@ export async function POST(request: Request) {
         username: acc?.username ?? job.username,
         place_id: String(job.place_id),
         user_id: acc?.user_id ? String(acc.user_id) : null,
+        need_shot: !!ord && !ord.ram_shot_path,
       },
     });
   }

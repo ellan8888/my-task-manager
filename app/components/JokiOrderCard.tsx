@@ -420,6 +420,58 @@ function RamJoin({ order, ram }: { order: JokiOrder; ram?: RamInfo }) {
   );
 }
 
+/** Foto bukti akun sudah masuk game (diambil bot) — klik untuk lihat besar. Pembeli melihat foto yang sama. */
+function JoinShot({ order }: { order: JokiOrder }) {
+  const [open, setOpen] = useState(false);
+  if (!order.ram_shot_at) {
+    if (!order.ram_shot_error || order.ram_join_status !== "joined") return null;
+    return (
+      <p className="mx-4 md:mx-5 mb-2 -mt-1 text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+        <i className="fa-solid fa-camera text-[10px]"></i>
+        Foto gagal: {order.ram_shot_error}
+      </p>
+    );
+  }
+  const src = `/api/queue/shot/${encodeURIComponent(order.order_id)}?v=${encodeURIComponent(order.ram_shot_at)}`;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mx-4 md:mx-5 mb-2 mt-1 w-[calc(100%-2rem)] md:w-[calc(100%-2.5rem)] flex items-center gap-3 p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-500/40 text-left transition"
+        aria-label="Lihat foto bukti masuk game"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="" loading="lazy" className="w-20 h-12 object-cover rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0" />
+        <span className="text-xs min-w-0">
+          <span className="block font-semibold text-slate-700 dark:text-slate-200">Bukti masuk game</span>
+          <span className="text-slate-500 dark:text-slate-400">{timeHm(order.ram_shot_at)} · terlihat juga oleh pembeli</span>
+        </span>
+      </button>
+      {open && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto bukti masuk game"
+          onClick={() => setOpen(false)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="Foto akun di dalam game" className="max-w-full max-h-full rounded-xl shadow-2xl" />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            aria-label="Tutup"
+          >
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Catatan pribadi penjoki — klik untuk tulis / ubah, tersimpan di joki_orders.my_note */
 function MyNote({ order }: { order: JokiOrder }) {
   const saved = order.my_note ?? "";
@@ -945,6 +997,7 @@ export default function JokiOrderCard({
       {/* Tetap tampil walaupun card sudah pudar (selesai bot) */}
       <RfSlot order={order} />
       {!isCompletedByBot && <RamJoin order={order} ram={ramInfo} />}
+      <JoinShot order={order} />
       <MyNote order={order} />
 
       {/* ═══ BOT SEDANG PROSES ═══ */}

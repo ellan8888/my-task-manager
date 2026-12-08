@@ -59,6 +59,7 @@ type QueueOrder = {
   progress_keyword: string | null;      // ← TAMBAH
   target_count: number | null;          // ← TAMBAH
   target_unit: string | null;
+  ram_shot_at?: string | null; // foto bukti akun sudah masuk game
 };
 
 function formatShortNumber(n: number): string {
@@ -577,6 +578,9 @@ useEffect(() => {
           </div>
           )}
 
+          {/* 📸 Foto bukti akun sudah masuk game (diambil otomatis) */}
+          {order.ram_shot_at && !isCompleted && <JoinProof orderId={order.order_id} at={order.ram_shot_at} />}
+
           {/* ✅ Kalau completed → pesan selesai + tombol konfirmasi */}
           {isCompleted && (
             <div className="mt-6 pt-6 border-t border-emerald-500/20">
@@ -886,6 +890,50 @@ function DetailRow({
       <span className="text-sm font-semibold text-right break-all text-slate-200">
         {value}
       </span>
+    </div>
+  );
+}
+function JoinProof({ orderId, at }: { orderId: string; at: string }) {
+  const [open, setOpen] = useState(false);
+  const src = `/api/queue/shot/${encodeURIComponent(orderId)}?v=${encodeURIComponent(at)}`;
+  const time = new Date(at).toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  });
+  return (
+    <div className="mt-6 pt-6 border-t border-slate-200/60 dark:border-slate-700/60">
+      <p className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+        <i className="fa-solid fa-circle-check text-emerald-500"></i>
+        Akun kamu sudah masuk game
+      </p>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Foto diambil otomatis {time} WIB</p>
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 block w-full" aria-label="Perbesar foto">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="Akun di dalam game" loading="lazy" className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800" />
+      </button>
+      {open && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto akun di dalam game"
+          onClick={() => setOpen(false)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="Akun di dalam game" className="max-w-full max-h-full rounded-xl" />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+            aria-label="Tutup"
+          >
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

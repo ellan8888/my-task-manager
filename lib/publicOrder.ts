@@ -24,6 +24,7 @@ export const PUBLIC_ORDER_COLUMNS = [
   "progress_updated_at",
   "counted_rarities",
   "bonus_rarities",
+  "ram_shot_at", // foto bukti masuk game (gambarnya lewat /api/queue/shot/[order_id])
 ].join(", ");
 
 /** Nama topik broadcast Supabase Realtime saat joki_orders berubah (lihat sql/017). */
