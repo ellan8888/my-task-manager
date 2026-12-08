@@ -43,7 +43,7 @@ export type QueueJoinResult =
 /** Masukkan satu card ke antrean join. Dipakai tombol "Join Game" dan join otomatis. */
 export async function queueJoin(
   order: OrderForJoin,
-  source: "auto" | "button",
+  source: "auto" | "button" | "rejoin",
   ctx: { games: RobloxGame[]; ramUsernames: Set<string>; requestedBy?: string },
 ): Promise<QueueJoinResult> {
   const uname = (order.roblox_username || "").trim();

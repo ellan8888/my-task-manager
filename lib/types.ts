@@ -65,6 +65,11 @@ export type JokiOrder = {
   ram_shot_at?: string | null;
   ram_shot_error?: string | null;
   ram_shot_requested_at?: string | null;
+  /** Terakhir terputus / crash / dibuka di tempat lain, mis. "21.40 · terputus (Error 277) — join ulang" */
+  ram_drop_note?: string | null;
+  ram_drop_at?: string | null;
+  ram_shot_sent_at?: string | null;
+  ram_shot_chat_error?: string | null;
 };
 
 /** Data RAM untuk card: akun yang ada di RAM + pemetaan game → Place ID */

@@ -4,7 +4,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
-import { SHOT_MAX_BYTES, saveShot, sniffImage } from "@/lib/joinShot";
+import { SHOT_MAX_BYTES, saveShot, sendShotToChat, sniffImage } from "@/lib/joinShot";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,9 @@ export async function POST(request: Request) {
       .from("joki_orders")
       .update({ ram_shot_path: path, ram_shot_at: now, ram_shot_error: null })
       .eq("order_id", orderId);
-    return NextResponse.json({ success: true, path });
+    // kirim ke chat pembeli — sekali per card (foto ulang tidak dikirim lagi)
+    const chat = await sendShotToChat(orderId).catch((e) => ({ ok: false, message: String(e) }));
+    return NextResponse.json({ success: true, path, chat });
   } catch (e) {
     return NextResponse.json({ success: false, message: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

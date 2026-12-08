@@ -1,0 +1,95 @@
+// app/api/bot/ram/drop/route.ts — bot di PC melapor akun terputus / kena kick / crash.
+// Body: { user_id, kind: "disconnect" | "crash" | "elsewhere", code? }
+// Hanya untuk card yang masih processing, di-join lewat RAM, dan tidak di HP Redfinger:
+//   • disconnect / crash → join ulang otomatis (maks. MAX_PER_HOUR kali per jam per card)
+//   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → TIDAK join ulang, kabari penjoki
+import { NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { isBotRequest } from "@/lib/auth";
+import { loadGames, loadRamUsernames, queueJoin } from "@/lib/ramJoin";
+import { notify } from "@/lib/notify";
+
+export const dynamic = "force-dynamic";
+const MAX_PER_HOUR = 3;
+
+const hm = () =>
+  new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+export async function POST(request: Request) {
+  if (!isBotRequest(request)) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+  const body = await request.json().catch(() => ({}));
+  const userId = Number(body.user_id);
+  const kind = ["disconnect", "crash", "elsewhere"].includes(body.kind) ? (body.kind as string) : null;
+  const code = /^\d{3}$/.test(String(body.code ?? "")) ? String(body.code) : "";
+  if (!Number.isFinite(userId) || !kind) return NextResponse.json({ success: false, message: "Data tidak valid" }, { status: 400 });
+
+  const { data: acc } = await supabaseAdmin.from("ram_accounts").select("username, username_lc").eq("user_id", userId).maybeSingle();
+  if (!acc) return NextResponse.json({ success: true, action: "ignore" });
+
+  const { data: orders } = await supabaseAdmin
+    .from("joki_orders")
+    .select("order_id, product, roblox_username, rf_slot, joki_name, ram_join_status")
+    .ilike("roblox_username", acc.username_lc.replace(/[%_\\]/g, "\\$&"))
+    .eq("queue_status", "processing")
+    .eq("completed", false)
+    .is("rf_slot", null)
+    .in("ram_join_status", ["joined", "failed"]);
+  const order = orders?.[0];
+  if (!order) return NextResponse.json({ success: true, action: "ignore" });
+
+  const what =
+    kind === "crash" ? "Roblox tertutup tiba-tiba" : kind === "elsewhere" ? `akun dibuka di tempat lain (Error ${code})` : `terputus (Error ${code || "?"})`;
+  const now = new Date().toISOString();
+  const tell = (title: string, text: string) =>
+    notify({ to: [...new Set([order.joki_name, "ellan"].filter(Boolean) as string[])], title, body: text, url: "/joki", kind: "joki" }).catch(
+      () => {},
+    );
+
+  if (kind === "elsewhere") {
+    await supabaseAdmin
+      .from("joki_orders")
+      .update({
+        ram_drop_note: `${hm()} · ${what} — tidak join ulang`,
+        ram_drop_at: now,
+        ram_join_status: "failed",
+        ram_join_error: "Akun dibuka di tempat lain — mungkin pembeli sedang login",
+        ram_join_at: now,
+      })
+      .eq("order_id", order.order_id);
+    await tell(`${acc.username} keluar dari game`, `Akun dibuka di tempat lain (Error ${code}) — mungkin pembeli sedang login. Tidak dijoin ulang otomatis.`);
+    return NextResponse.json({ success: true, action: "notify" });
+  }
+
+  const since = new Date(Date.now() - 3600_000).toISOString();
+  const { count } = await supabaseAdmin
+    .from("ram_join_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("order_id", order.order_id)
+    .eq("source", "rejoin")
+    .gte("created_at", since);
+  if ((count ?? 0) >= MAX_PER_HOUR) {
+    await supabaseAdmin
+      .from("joki_orders")
+      .update({
+        ram_drop_note: `${hm()} · ${what} — sudah ${MAX_PER_HOUR}x dalam 1 jam, join ulang dihentikan`,
+        ram_drop_at: now,
+        ram_join_status: "failed",
+        ram_join_error: `Terlempar ${MAX_PER_HOUR}x dalam 1 jam — cek akunnya`,
+        ram_join_at: now,
+      })
+      .eq("order_id", order.order_id);
+    await tell(`${acc.username} terus terlempar`, `${what}. Sudah ${MAX_PER_HOUR}x dalam 1 jam, join ulang otomatis dihentikan — cek akunnya.`);
+    return NextResponse.json({ success: true, action: "stop" });
+  }
+
+  const [games, ram] = await Promise.all([loadGames(), loadRamUsernames()]);
+  const r = await queueJoin(order, "rejoin", { games, ramUsernames: ram.usernames, requestedBy: `rejoin:${kind}` });
+  await supabaseAdmin
+    .from("joki_orders")
+    .update({
+      ram_drop_note: `${hm()} · ${what} — ${r.ok ? "join ulang" : r.message}`,
+      ram_drop_at: now,
+    })
+    .eq("order_id", order.order_id);
+  return NextResponse.json({ success: true, action: r.ok ? "rejoin" : `skip: ${r.message}` });
+}

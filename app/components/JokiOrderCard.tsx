@@ -405,6 +405,12 @@ function RamJoin({ order, ram }: { order: JokiOrder; ram?: RamInfo }) {
       <div className="flex-1 min-w-0 flex flex-col">
         <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{game.name}</span>
         {note}
+        {order.ram_drop_note && (
+          <span className="text-amber-700 dark:text-amber-300 truncate" title={order.ram_drop_note}>
+            <i className="fa-solid fa-plug-circle-xmark text-[10px] mr-1"></i>
+            {order.ram_drop_note}
+          </span>
+        )}
       </div>
       <button
         type="button"
@@ -477,7 +483,10 @@ function JoinShot({ order }: { order: JokiOrder }) {
         <img src={src} alt="" loading="lazy" className="w-20 h-12 object-cover rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0" />
         <span className="text-xs min-w-0">
           <span className="block font-semibold text-slate-700 dark:text-slate-200">Bukti masuk game</span>
-          <span className="text-slate-500 dark:text-slate-400">{timeHm(order.ram_shot_at)} · terlihat juga oleh pembeli</span>
+          <span className="text-slate-500 dark:text-slate-400">
+            {timeHm(order.ram_shot_at)} ·{" "}
+            {order.ram_shot_sent_at ? "dikirim ke chat pembeli" : order.ram_shot_chat_error ? `chat: ${order.ram_shot_chat_error}` : "terlihat juga oleh pembeli"}
+          </span>
         </span>
       </button>
       {open && (
