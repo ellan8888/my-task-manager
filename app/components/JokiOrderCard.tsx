@@ -405,12 +405,19 @@ function RamJoin({ order, ram }: { order: JokiOrder; ram?: RamInfo }) {
       <div className="flex-1 min-w-0 flex flex-col">
         <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">{game.name}</span>
         {note}
-        {order.ram_drop_note && (
-          <span className="text-amber-700 dark:text-amber-300 truncate" title={order.ram_drop_note}>
-            <i className="fa-solid fa-plug-circle-xmark text-[10px] mr-1"></i>
-            {order.ram_drop_note}
-          </span>
-        )}
+        {order.ram_drop_note &&
+          (order.ram_drop_note.includes("— masuk lagi") ? (
+            // sudah pulih: riwayat saja, warna redup
+            <span className="text-slate-500 dark:text-slate-400 truncate" title={order.ram_drop_note}>
+              <i className="fa-solid fa-rotate-right text-[10px] mr-1"></i>
+              {order.ram_drop_note}
+            </span>
+          ) : (
+            <span className="text-amber-700 dark:text-amber-300 truncate" title={order.ram_drop_note}>
+              <i className="fa-solid fa-plug-circle-xmark text-[10px] mr-1"></i>
+              {order.ram_drop_note}
+            </span>
+          ))}
       </div>
       <button
         type="button"

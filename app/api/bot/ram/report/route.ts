@@ -49,12 +49,26 @@ async function compensateDowntime(orderId: string) {
     .select("ram_down_since, ram_downtime_sec, estimated_end_at, queue_status, completed, ram_drop_note")
     .eq("order_id", orderId)
     .maybeSingle();
-  if (!o?.ram_down_since) return;
+  if (!o) return;
+  if (!o.ram_down_since) {
+    // tidak ada catatan waktu terputus, tapi kartu masih bertuliskan "join ulang" → tandai sudah masuk lagi
+    if (o.ram_drop_note && / — join ulang$/.test(o.ram_drop_note)) {
+      const hm = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+      await supabaseAdmin
+        .from("joki_orders")
+        .update({ ram_drop_note: `${o.ram_drop_note.split(" — ")[0]} — masuk lagi ${hm}` })
+        .eq("order_id", orderId);
+    }
+    return;
+  }
   const sec = Math.round((Date.now() - new Date(o.ram_down_since).getTime()) / 1000);
   const hmNow = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
-  // order progress (tanpa hitung mundur), sudah selesai, atau terputus sebentar saja → cukup tutup catatan terputusnya
+  // order progress (tanpa hitung mundur), sudah selesai, atau terputus sebentar saja → tanpa tambah waktu,
+  // tapi catatannya tetap ditutup ("— masuk lagi HH.MM") supaya card tidak terus terlihat "join ulang"
   if (!o.estimated_end_at || o.completed || o.queue_status !== "processing" || sec < MIN_COMPENSATE_SEC) {
-    await supabaseAdmin.from("joki_orders").update({ ram_down_since: null }).eq("order_id", orderId);
+    const patch: Record<string, unknown> = { ram_down_since: null };
+    if (o.ram_drop_note) patch.ram_drop_note = `${o.ram_drop_note.split(" — ")[0]} — masuk lagi ${hmNow}`;
+    await supabaseAdmin.from("joki_orders").update(patch).eq("order_id", orderId);
     return;
   }
   const minutes = Math.ceil(sec / 60);
