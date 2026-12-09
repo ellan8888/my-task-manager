@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isTrustedRequest } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,9 @@ const supabase = createClient(
 );
 
 export async function POST(req: NextRequest) {
+  if (!isTrustedRequest(req)) {
+    return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const { order_id, old_username, new_username } = body;
@@ -27,7 +31,13 @@ export async function POST(req: NextRequest) {
     // ⭐ 1. Update roblox_username di joki_orders
     const { error: updateErr } = await supabase
       .from("joki_orders")
-      .update({ roblox_username: new_username })
+      .update({
+        roblox_username: new_username,
+        // dikunci: sync/refetch bot dari Itemku tidak boleh mengembalikannya ke username awal
+        roblox_username_manual: true,
+        // username berubah → izinkan join otomatis RAM mencoba lagi dengan username baru
+        ...(old_username !== new_username ? { ram_autojoin_at: null } : {}),
+      })
       .eq("order_id", order_id);
 
     if (updateErr) {

@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     // Cek dulu order-nya udah ada atau belum
     const { data: existingOrder } = await supabaseAdmin
       .from("joki_orders")
-      .select("order_id, order_type, joki_name, progress_count, confirmed_by, webhook_url")
+      .select("order_id, order_type, joki_name, progress_count, confirmed_by, webhook_url, roblox_username_manual")
       .eq("order_id", cleanedOrderId)
       .maybeSingle();
 
@@ -95,6 +95,10 @@ export async function POST(request: Request) {
       return t && t !== "-" ? t : null;
     };
 
+    // Username asli dari Itemku selalu disimpan sebagai referensi
+    const itemkuUsername = cleanText(roblox_username);
+    if (itemkuUsername) upsertData.roblox_username_itemku = itemkuUsername;
+
     const buyerName = cleanText(buyer_name);
     if (buyerName) upsertData.buyer_name = buyerName;
 
@@ -121,6 +125,9 @@ export async function POST(request: Request) {
       for (const k of ["roblox_username", "product", "schedule_date", "schedule_time", "note"]) {
         if (!isMeaningful(upsertData[k])) delete upsertData[k];
       }
+      // Username yang sudah diganti manual di My Task (mis. dipilih dari daftar RAM) tidak boleh ditimpa
+      // username dari Itemku saat bot sync ulang (order masuk / set jadwal / restart bot).
+      if (existingOrder.roblox_username_manual) delete upsertData.roblox_username;
       // Penjoki hanya diganti lewat sync "set jadwal" (yang membawa tanggal), atau kalau masih kosong
       const hasSchedule = isMeaningful(schedule_date);
       if (!isMeaningful(upsertData.joki_name) || (!hasSchedule && existingOrder.joki_name)) {

@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
     const { data: current, error: currentErr } = await supabaseAdmin
       .from("joki_orders")
-      .select("order_type, queue_status, progress_keyword, target_count")
+      .select("order_type, queue_status, progress_keyword, target_count, roblox_username_manual")
       .eq("order_id", orderId)
       .maybeSingle();
     if (currentErr) {
@@ -56,7 +56,11 @@ export async function POST(request: Request) {
       if (product) updates.product = product;
 
       const username = cleanText(d.roblox_username);
-      if (username) updates.roblox_username = username;
+      if (username) {
+        updates.roblox_username_itemku = username;
+        // username yang diganti manual di My Task tetap dipertahankan
+        if (!current.roblox_username_manual) updates.roblox_username = username;
+      }
 
       const buyer = cleanText(d.buyer_name);
       if (buyer) updates.buyer_name = buyer;

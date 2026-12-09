@@ -16,6 +16,10 @@ export type JokiOrder = {
   id: number;
   order_id: string;
   roblox_username: string | null;
+  /** true = diganti manual di My Task; bot tidak menimpanya lagi */
+  roblox_username_manual?: boolean;
+  /** username asli dari pesanan Itemku */
+  roblox_username_itemku?: string | null;
   product: string | null;
   joki_name: string | null;
   schedule_date: string | null;
