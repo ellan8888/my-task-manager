@@ -2,7 +2,7 @@
 // Body: { user_id, kind: "disconnect" | "crash" | "elsewhere", code? }
 // Hanya untuk card yang masih processing, di-join lewat RAM, dan tidak di HP Redfinger:
 //   • disconnect / crash → join ulang otomatis (maks. MAX_PER_HOUR kali per jam per card)
-//   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → TIDAK join ulang, kabari penjoki
+//   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → join ulang selama waktu joki berjalan (maks 3x/jam), waktu hilang tidak diganti
 //   • cheat (di-kick anti-cheat game, mis. "removed for cheating | CODE BAC-…") → tetap join ulang seperti terputus
 //     biasa (keputusan pemilik), hanya catatannya di card yang berbeda
 import { NextResponse } from "next/server";
@@ -82,23 +82,22 @@ export async function POST(request: Request) {
       () => {},
     );
 
+  // "Akun dibuka di tempat lain" (Error 273, biasanya pembeli login) selagi waktu joki masih berjalan → tetap
+  // dijoin ulang (permintaan pemilik toko). Batas MAX_PER_HOUR per jam mencegah saling tendang tanpa henti.
+  // Waktu yang hilang karena pembeli login TIDAK diganti (ram_down_since tidak diisi).
   if (kind === "elsewhere") {
-    await supabaseAdmin
-      .from("joki_orders")
-      .update({
-        ram_drop_note: `${hm()} · ${what} — tidak join ulang`,
-        ram_drop_at: now,
-        ram_join_status: "failed",
-        ram_join_error: "Akun dibuka di tempat lain — mungkin pembeli sedang login",
-        ram_join_at: now,
-      })
-      .eq("order_id", order.order_id);
-    await tell(`${acc.username} keluar dari game`, `Akun dibuka di tempat lain (Error ${code}) — mungkin pembeli sedang login. Tidak dijoin ulang otomatis.`);
-    return NextResponse.json({ success: true, action: "notify" });
+    await tell(
+      `${acc.username} dibuka di tempat lain`,
+      `Akun dibuka di perangkat lain (Error ${code}) — mungkin pembeli login. Waktu joki belum habis, jadi dijoin ulang otomatis.`,
+    );
   }
 
-  // Mulai menghitung waktu yang hilang (diganti saat akun berhasil masuk lagi) — pakai jam dari log Roblox
-  const downSince = order.ram_down_since ?? new Date(Number.isFinite(at) && at < Date.now() ? at : Date.now()).toISOString();
+  // Mulai menghitung waktu yang hilang (diganti saat akun berhasil masuk lagi) — pakai jam dari log Roblox.
+  // Dibuka di tempat lain (pembeli login) → tidak diganti.
+  const downSince =
+    kind === "elsewhere"
+      ? order.ram_down_since ?? null
+      : order.ram_down_since ?? new Date(Number.isFinite(at) && at < Date.now() ? at : Date.now()).toISOString();
 
   const since = new Date(Date.now() - 3600_000).toISOString();
   const { count } = await supabaseAdmin
