@@ -3,14 +3,16 @@
 // (tidak lagi menunggu putaran panjang). Hanya jumlah — isi antrean tetap diambil lewat endpoint masing-masing.
 //
 //   GET → { success, pending: { retry, refetch, manual_complete, start_progress, progress_done,
-//                               ganti_akun, catat_ulang, kirim_akun }, at }
+//                               ganti_akun, catat_ulang, kirim_akun,
+//                               stock_login, stock_sale, stock_delete }, at }   ← stok: Tahap 3
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-const STUCK_MS = 10 * 60 * 1000; // sama dengan endpoint antrean masing-masing: "diproses" > 10 menit = macet
+const STUCK_MS = 10 * 60 * 1000;
+const DELETE_MAX_ATTEMPTS = 5;   // sama dengan /accounts/stock/pending-delete // sama dengan endpoint antrean masing-masing: "diproses" > 10 menit = macet
 
 /** "1T" → 1e12, "500K" → 500000, "Joki"/kosong → jumlah target apa adanya (sama dengan bot). */
 function realTarget(count: number, unit: string | null | undefined): number {
@@ -38,7 +40,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [retry, refetch, manual, progressRows, ganti, catat, kirim] = await Promise.all([
+    const [retry, refetch, manual, progressRows, ganti, catat, kirim, stockLogin, stockSale, stockDelete] = await Promise.all([
       countWhere("joki_orders", (q) => q.eq("bot_retry_requested", true)),
       countWhere("joki_orders", (q) => q.eq("bot_refetch_requested", true).eq("completed", false)),
       countWhere("joki_orders", (q) => q.eq("manual_complete_triggered", true)),
@@ -51,6 +53,16 @@ export async function GET(request: Request) {
       countQueue("account_replacements"),
       countQueue("income_reprocess_requests"),
       countQueue("manual_deliveries"),
+      // stok antre dijual yang belum login + switch (auto_login_switch_stok_pribadi)
+      countWhere("accounts_stock", (q) =>
+        q.eq("deleted", false).eq("status", "queued_for_sale").eq("switched", false),
+      ),
+      // stok antre dijual yang belum dipajang (prioritize_ellan_stock + auto_input_stock)
+      countWhere("accounts_stock", (q) => q.eq("deleted", false).eq("status", "queued_for_sale").eq("used", false)),
+      // stok yang ditandai hapus & belum terhapus dari Itemku (auto_delete_from_itemku)
+      countWhere("accounts_stock", (q) =>
+        q.eq("deleted", true).in("delete_status", ["pending", "failed"]).lt("delete_attempts", DELETE_MAX_ATTEMPTS),
+      ),
     ]);
     if (progressRows.error) throw progressRows.error;
 
@@ -71,6 +83,9 @@ export async function GET(request: Request) {
         ganti_akun: ganti,
         catat_ulang: catat,
         kirim_akun: kirim,
+        stock_login: stockLogin,
+        stock_sale: stockSale,
+        stock_delete: stockDelete,
       },
       at: new Date().toISOString(),
     });
