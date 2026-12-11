@@ -1,5 +1,6 @@
 // app/api/bot/ram/drop/route.ts — bot di PC melapor akun terputus / kena kick / crash.
-// Body: { user_id, kind: "disconnect" | "crash" | "elsewhere", code? }
+// Body: { user_id, kind: "disconnect" | "crash" | "elsewhere" | "cheat", code?, rejoin_by?: "roalt" | "bot" }
+//   rejoin_by "roalt" → join ulang diurus RoALT di PC; di sini hanya dicatat (catatan card + hitung waktu hilang)
 // Hanya untuk card yang masih processing, di-join lewat RAM, dan tidak di HP Redfinger:
 //   • disconnect / crash → join ulang otomatis (maks. MAX_PER_HOUR kali per jam per card)
 //   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → join ulang selama waktu joki berjalan (maks 3x/jam), waktu hilang tidak diganti
@@ -98,6 +99,17 @@ export async function POST(request: Request) {
     kind === "elsewhere"
       ? order.ram_down_since ?? null
       : order.ram_down_since ?? new Date(Number.isFinite(at) && at < Date.now() ? at : Date.now()).toISOString();
+
+  // Join ulang diurus pengelola akun di PC (RoALT, sesuai pilihan pemilik) → di sini hanya dicatat: catatan di card dan
+  // mulai menghitung waktu yang hilang. Saat RoALT berhasil memasukkan akunnya lagi, bot melapor lewat /bot/ram/joined
+  // → card "Masuk game", catatan jadi "— masuk lagi HH.MM", dan waktunya diganti.
+  if (body.rejoin_by === "roalt") {
+    await supabaseAdmin
+      .from("joki_orders")
+      .update({ ram_drop_note: `${hm()} · ${what} — join ulang oleh RoALT`, ram_drop_at: now, ram_down_since: downSince })
+      .eq("order_id", order.order_id);
+    return NextResponse.json({ success: true, action: "roalt" });
+  }
 
   const since = new Date(Date.now() - 3600_000).toISOString();
   const { count } = await supabaseAdmin

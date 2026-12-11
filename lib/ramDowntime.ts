@@ -15,7 +15,7 @@ export async function compensateDowntime(orderId: string, joinedAt?: Date) {
   if (!o) return;
   if (!o.ram_down_since) {
     // tidak ada catatan waktu terputus, tapi kartu masih bertuliskan "join ulang" → tandai sudah masuk lagi
-    if (o.ram_drop_note && / — join ulang$/.test(o.ram_drop_note)) {
+    if (o.ram_drop_note && / — join ulang( oleh RoALT)?$/.test(o.ram_drop_note)) {
       const hm = new Date(joinedAt ?? Date.now()).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
       await supabaseAdmin
         .from("joki_orders")
