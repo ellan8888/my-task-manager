@@ -148,6 +148,41 @@ export default function JokiPage() {
     }
   };
 
+  // Tombol "Join semua": semua card yang sedang diproses masuk antrean join sekaligus.
+  // Dua langkah (klik → "Yakin?" 4 detik) supaya tidak terpencet tanpa sengaja.
+  const [joiningAll, setJoiningAll] = useState(false);
+  const [joinAllArmed, setJoinAllArmed] = useState(false);
+  useEffect(() => {
+    if (!joinAllArmed) return;
+    const t = setTimeout(() => setJoinAllArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [joinAllArmed]);
+  const joinAll = async () => {
+    if (!joinAllArmed) {
+      setJoinAllArmed(true);
+      return;
+    }
+    setJoinAllArmed(false);
+    setJoiningAll(true);
+    try {
+      const res = await fetch("/api/ram/join-all", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) {
+        toast.error(d.message || "Gagal memasukkan ke antrean join");
+        return;
+      }
+      const q: string[] = d.queued ?? [];
+      const sk: { username: string; reason: string }[] = (d.skipped ?? []).filter((x: { reason: string }) => x.reason !== "sudah antre");
+      if (q.length) toast.success(`${q.length} akun masuk antrean join — bot menjalankannya satu per satu`);
+      else if (!sk.length) toast.info("Tidak ada akun yang perlu di-join");
+      if (sk.length) toast.warning(`${sk.length} dilewati: ${sk.slice(0, 3).map((x) => `${x.username} (${x.reason})`).join(", ")}${sk.length > 3 ? ", …" : ""}`);
+    } catch {
+      toast.error("Gagal menghubungi server");
+    } finally {
+      setJoiningAll(false);
+    }
+  };
+
   const loadRamInfo = () =>
     fetch("/api/ram/status", { cache: "no-store" })
       .then((r) => r.json())
@@ -541,6 +576,22 @@ export default function JokiPage() {
           </PillTabs>
           </div>
           <div className="flex items-center space-x-3">
+            {ramInfo?.fresh && (
+              <button
+                type="button"
+                onClick={joinAll}
+                disabled={joiningAll}
+                title="Masukkan semua akun yang sedang dijoki ke antrean join game (yang sudah di dalam game tidak dibuka dua kali)"
+                className={`press shrink-0 h-10 px-3 rounded-xl border text-sm font-semibold flex items-center gap-2 disabled:opacity-60 ${
+                  joinAllArmed
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-emerald-600 hover:border-emerald-300 dark:hover:border-emerald-500/40"
+                }`}
+              >
+                <i className={`fa-solid ${joiningAll ? "fa-spinner fa-spin" : "fa-right-to-bracket"} text-xs`}></i>
+                <span className="hidden sm:inline">{joinAllArmed ? "Yakin? Klik lagi" : "Join semua"}</span>
+              </button>
+            )}
             {ramInfo?.fresh && (
               <button
                 type="button"
