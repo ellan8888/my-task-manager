@@ -448,6 +448,44 @@ type KaitunReq = { id: number; request: string; status: string; result: string |
 
 const isKaitunGame = (product: string | null) => /anime pixel legends/i.test(product || "");
 
+type KMode = "infinite" | "story" | "bossrush" | "arsenal" | "golem" | "twin";
+type KDiff = "Normal" | "Nightmare" | "Abyss";
+type KRow = { mode: KMode; diff: KDiff; min: number };
+const K_MODES: { v: KMode; label: string; req: string; raid?: boolean }[] = [
+  { v: "infinite", label: "Infinite", req: "infinite" },
+  { v: "story", label: "Story", req: "story" },
+  { v: "bossrush", label: "Boss Rush", req: "boss rush" },
+  { v: "arsenal", label: "Arsenal Horror (gun devil)", req: "raid arsenal horror", raid: true },
+  { v: "golem", label: "Siege Golem (batu)", req: "raid siege golem", raid: true },
+  { v: "twin", label: "Twin Devils", req: "raid twin devils", raid: true },
+];
+const K_DIFFS: KDiff[] = ["Normal", "Nightmare", "Abyss"];
+const kIsRaid = (m: KMode) => !!K_MODES.find((x) => x.v === m)?.raid;
+
+/** Label langkah dari bot ("Raid Siege Golem (Nightmare)") → isi baris form */
+function rowFromLabel(label: string, min: number): KRow {
+  const l = label.toLowerCase();
+  const diff: KDiff = l.includes("abyss") ? "Abyss" : l.includes("nightmare") ? "Nightmare" : "Normal";
+  const mode: KMode = l.includes("arsenal")
+    ? "arsenal"
+    : l.includes("golem")
+      ? "golem"
+      : l.includes("twin")
+        ? "twin"
+        : l.includes("boss rush")
+          ? "bossrush"
+          : l.includes("story")
+            ? "story"
+            : "infinite";
+  return { mode, diff, min: Math.max(60, Math.round(min)) };
+}
+
+const minText = (m: number) => {
+  const h = Math.floor(m / 60);
+  const r = Math.round(m % 60);
+  return h ? `${h} jam${r ? ` ${r} mnt` : ""}` : `${r} mnt`;
+};
+
 const durText = (sec: number) => {
   const m = Math.max(0, Math.round(sec / 60));
   const h = Math.floor(m / 60);
@@ -464,9 +502,10 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [rows, setRows] = useState<KRow[]>([]);
   const [tell, setTell] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const show = isKaitunGame(order.product) && !order.completed;
   const pending = lastReq?.status === "pending";
 
@@ -500,9 +539,45 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
   const hbAge = plan?.heartbeat_at ? (now - Date.parse(plan.heartbeat_at)) / 1000 : null;
   const alive = hbAge != null && hbAge < 5 * 60;
 
+  // Sisa waktu pesanan (dari jam selesai di kartu) — dasar bar "terisi"
+  const remainMin = order.estimated_end_at ? Math.max(0, Math.round((Date.parse(order.estimated_end_at) - now) / 60000)) : 0;
+  const usedMin = rows.reduce((a, r) => a + r.min, 0);
+
+  const openForm = () => {
+    setFormError(null);
+    setTell(false);
+    // isi awal: langkah yang sedang berjalan (sisa waktunya) + langkah sesudahnya
+    const fromPlan: KRow[] = [];
+    steps.forEach((st, i) => {
+      if (i < curIdx || plan?.status === "skip") return;
+      const start = i === curIdx ? nowSec : st.start ?? nowSec;
+      const end = st.end ?? (order.estimated_end_at ? Date.parse(order.estimated_end_at) / 1000 : start + 12 * 3600);
+      fromPlan.push(rowFromLabel(st.label, (end - start) / 60));
+    });
+    setRows(fromPlan.length ? fromPlan : [{ mode: "infinite", diff: "Normal", min: 12 * 60 }]);
+    setEditing(true);
+  };
+  const setRow = (i: number, patch: Partial<KRow>) =>
+    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const fillRest = () =>
+    setRows((rs) => {
+      if (!rs.length || !remainMin) return rs;
+      const others = rs.slice(0, -1).reduce((a, r) => a + r.min, 0);
+      const last = rs[rs.length - 1];
+      return [...rs.slice(0, -1), { ...last, min: Math.max(30, remainMin - others) }];
+    });
+
   const save = async () => {
-    const text = draft.trim();
-    if (!text) return;
+    if (!rows.length) {
+      setFormError("Tambahkan minimal satu langkah");
+      return;
+    }
+    const text = rows
+      .map((r) => {
+        const m = K_MODES.find((x) => x.v === r.mode)!;
+        return `${m.req}${m.raid ? ` ${r.diff.toLowerCase()}` : ""} ${Math.round(r.min)} menit`;
+      })
+      .join(", ");
     setSaving(true);
     try {
       const res = await fetch("/api/kaitun", {
@@ -579,11 +654,7 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
         )}
         <button
           type="button"
-          onClick={() => {
-            setDraft("");
-            setTell(false);
-            setEditing((v) => !v);
-          }}
+          onClick={() => (editing ? setEditing(false) : openForm())}
           className="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1.5 transition active:scale-[0.97]"
           title="Atur urutan joki Kaitun untuk order ini"
         >
@@ -611,20 +682,118 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
       )}
 
       {editing && (
-        <div className="px-3.5 pb-3 pt-1 border-t border-indigo-100 dark:border-indigo-500/20 space-y-2">
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            rows={3}
-            maxLength={1000}
-            placeholder="contoh: infinite 12 jam, raid gun devil 12 jam, raid golem nightmare 12 jam"
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400"
-          />
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Pilihan: infinite, raid gun devil / golem (batu) / twin devil, boss rush, elemental (puck, ifrit, adam, guanyin,
-            statue), story, dungeon. Tambahkan normal / nightmare / abyss dan durasi (jam / menit / hari). Urutan lama diganti,
-            mulai sekarang.
-          </p>
+        <div className="px-3.5 pb-3 pt-2 border-t border-indigo-100 dark:border-indigo-500/20 space-y-2">
+          {rows.map((r, i) => (
+            <div
+              key={i}
+              className="grid grid-cols-[18px_minmax(0,1fr)_auto] sm:grid-cols-[18px_minmax(0,1.3fr)_minmax(0,1.4fr)_auto_auto] gap-2 items-center p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              <span className="text-right tabular-nums text-slate-400">{i + 1}</span>
+              <select
+                value={r.mode}
+                onChange={(e) => setRow(i, { mode: e.target.value as KMode })}
+                className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                aria-label={`Mode langkah ${i + 1}`}
+              >
+                {K_MODES.filter((m) => !m.raid).map((m) => (
+                  <option key={m.v} value={m.v}>
+                    {m.label}
+                  </option>
+                ))}
+                <optgroup label="Raid">
+                  {K_MODES.filter((m) => m.raid).map((m) => (
+                    <option key={m.v} value={m.v}>
+                      {m.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+              <button
+                type="button"
+                onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+                className="sm:order-last w-7 h-7 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition"
+                aria-label={`Hapus langkah ${i + 1}`}
+                title="Hapus langkah"
+              >
+                <i className="fa-solid fa-trash-can text-[11px]"></i>
+              </button>
+              <div className="col-start-2 sm:col-start-auto flex gap-1">
+                {kIsRaid(r.mode) ? (
+                  K_DIFFS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setRow(i, { diff: d })}
+                      className={`flex-1 px-1.5 py-1 rounded-md border text-[11px] font-semibold transition ${
+                        r.diff === d
+                          ? "bg-indigo-600 border-indigo-600 text-white"
+                          : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {d}
+                    </button>
+                  ))
+                ) : (
+                  <span className="text-[11px] text-slate-400 py-1">tanpa difficulty</span>
+                )}
+              </div>
+              <div className="col-start-2 sm:col-start-auto flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setRow(i, { min: Math.max(60, r.min - 60) })}
+                  className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  aria-label="Kurangi 1 jam"
+                >
+                  <i className="fa-solid fa-minus text-[10px]"></i>
+                </button>
+                <span className="min-w-[78px] text-center tabular-nums font-semibold text-slate-700 dark:text-slate-200">{minText(r.min)}</span>
+                <button
+                  type="button"
+                  onClick={() => setRow(i, { min: r.min + 60 })}
+                  className="w-7 h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  aria-label="Tambah 1 jam"
+                >
+                  <i className="fa-solid fa-plus text-[10px]"></i>
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => {
+              setFormError(null);
+              setRows((rs) => [...rs, { mode: "infinite", diff: "Normal", min: 12 * 60 }]);
+            }}
+            className="w-full py-1.5 rounded-lg border border-dashed border-indigo-300 dark:border-indigo-500/40 text-indigo-700 dark:text-indigo-300 font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition flex items-center justify-center gap-1.5"
+          >
+            <i className="fa-solid fa-plus text-[10px]"></i>
+            Tambah langkah
+          </button>
+
+          {remainMin > 0 && (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1 text-[11px]">
+                <span className={usedMin > remainMin + 15 ? "text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}>
+                  {usedMin > remainMin + 15
+                    ? `Lebih ${minText(usedMin - remainMin)} dari sisa pesanan (${minText(remainMin)}), langkah terakhir dipotong`
+                    : `Terisi ${minText(usedMin)} dari ${minText(remainMin)} sisa pesanan`}
+                </span>
+                <button type="button" onClick={fillRest} className="shrink-0 text-indigo-700 dark:text-indigo-300 font-semibold hover:underline">
+                  Isi sisa ke langkah terakhir
+                </button>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full ${usedMin > remainMin + 15 ? "bg-amber-500" : "bg-indigo-500"}`}
+                  style={{ width: `${Math.min(100, Math.round((usedMin / remainMin) * 100))}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {formError && <p className="text-[11px] text-rose-600 dark:text-rose-400">{formError}</p>}
+
           <div className="flex items-center gap-2">
             <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer select-none">
               <input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} className="accent-indigo-600" />
@@ -641,7 +810,7 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
             <button
               type="button"
               onClick={save}
-              disabled={saving || !draft.trim()}
+              disabled={saving}
               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1.5 transition disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <i className={`fa-solid ${saving ? "fa-spinner fa-spin" : "fa-paper-plane"} text-[11px]`}></i>
