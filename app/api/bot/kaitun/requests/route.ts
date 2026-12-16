@@ -16,7 +16,16 @@ export async function GET(request: Request) {
     .order("id", { ascending: true })
     .limit(20);
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
-  return NextResponse.json({ success: true, requests: data || [] });
+  // nama akun Roblox dari kartu (dipakai bot kalau username order Itemku berupa email)
+  const ids = [...new Set((data || []).map((r) => r.order_id as string))];
+  const { data: cards } = ids.length
+    ? await supabaseAdmin.from("joki_orders").select("order_id, roblox_username").in("order_id", ids)
+    : { data: [] as { order_id: string; roblox_username: string | null }[] };
+  const uname = new Map((cards || []).map((c) => [c.order_id as string, (c.roblox_username as string | null) || null]));
+  return NextResponse.json({
+    success: true,
+    requests: (data || []).map((r) => ({ ...r, username: uname.get(r.order_id as string) || null })),
+  });
 }
 
 export async function POST(request: Request) {
