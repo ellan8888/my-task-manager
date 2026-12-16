@@ -11,6 +11,17 @@ type Props = {
   onRetry?: () => void;
 };
 
+/** Muat ulang penuh dengan penanda waktu di alamat → HTML diambil baru dari server, bukan dari cache. */
+function hardReload() {
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set("_v", String(Date.now()));
+    window.location.replace(u.toString());
+  } catch {
+    window.location.reload();
+  }
+}
+
 export default function ErrorView({ kind, error, onRetry }: Props) {
   const [showDetail, setShowDetail] = useState(false);
   const err = error instanceof Error ? (error as Error & { digest?: string }) : null;
@@ -20,6 +31,21 @@ export default function ErrorView({ kind, error, onRetry }: Props) {
   useEffect(() => {
     if (error) console.error("[My Task] halaman error:", error);
   }, [error]);
+
+  // Versi lama tersangkut (deploy baru / cache): muat ulang otomatis SEKALI dengan alamat baru supaya
+  // browser tidak memakai halaman dari cache. Penanda di sessionStorage mencegah muat ulang berulang.
+  useEffect(() => {
+    if (!staleChunk) return;
+    try {
+      const last = Number(sessionStorage.getItem("mytask:stale-reload") || 0);
+      if (Date.now() - last > 60_000) {
+        sessionStorage.setItem("mytask:stale-reload", String(Date.now()));
+        hardReload();
+      }
+    } catch {
+      /* sessionStorage tidak tersedia → biarkan tombol */
+    }
+  }, [staleChunk]);
 
   const notFound = kind === "notfound";
   return (
@@ -54,7 +80,7 @@ export default function ErrorView({ kind, error, onRetry }: Props) {
           </Link>
           {!notFound && (
             <button
-              onClick={() => (staleChunk || !onRetry ? window.location.reload() : onRetry())}
+              onClick={() => (staleChunk ? hardReload() : !onRetry ? window.location.reload() : onRetry())}
               className="press inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-violet-600/30 hover:bg-violet-700"
             >
               <i className="fa-solid fa-rotate-right text-xs" /> {staleChunk ? "Muat ulang" : "Coba lagi"}
