@@ -433,6 +433,227 @@ function RamJoin({ order, ram }: { order: JokiOrder; ram?: RamInfo }) {
   );
 }
 
+// ── Kaitun (Anime Pixel Legends) ───────────────────────────────────────────────
+type KaitunStep = { label: string; start: number | null; end: number | null };
+type KaitunPlan = {
+  username: string | null;
+  status: string | null;
+  source: string | null;
+  steps: KaitunStep[];
+  heartbeat_at: string | null;
+  heartbeat_step: string | null;
+  alert: string | null;
+};
+type KaitunReq = { id: number; request: string; status: string; result: string | null; created_at: string };
+
+const isKaitunGame = (product: string | null) => /anime pixel legends/i.test(product || "");
+
+const durText = (sec: number) => {
+  const m = Math.max(0, Math.round(sec / 60));
+  const h = Math.floor(m / 60);
+  return h ? `${h} jam${m % 60 ? ` ${m % 60} mnt` : ""}` : `${m} mnt`;
+};
+const clock = (sec: number) =>
+  new Date(sec * 1000).toLocaleString("id-ID", { day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+/** Rencana Kaitun per order: langkah yang berjalan, detak dari Roblox, dan form permintaan. */
+function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
+  const toast = useToast();
+  const [plan, setPlan] = useState<KaitunPlan | null>(null);
+  const [lastReq, setLastReq] = useState<KaitunReq | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [tell, setTell] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const show = isKaitunGame(order.product) && !order.completed;
+  const pending = lastReq?.status === "pending";
+
+  useEffect(() => {
+    if (!show) return;
+    let alive = true;
+    const load = () =>
+      fetch(`/api/kaitun?order_id=${encodeURIComponent(order.order_id)}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => {
+          if (!alive || !d?.success) return;
+          setPlan(d.plan);
+          setLastReq(d.last_request);
+          setLoaded(true);
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, pending ? 10_000 : 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [show, order.order_id, pending]);
+
+  if (!show || !loaded) return null;
+
+  const nowSec = now / 1000;
+  const steps = plan?.steps || [];
+  const curIdx = steps.reduce((acc, s, i) => ((s.start ?? 0) <= nowSec ? i : acc), 0);
+  const cur = steps[curIdx];
+  const hbAge = plan?.heartbeat_at ? (now - Date.parse(plan.heartbeat_at)) / 1000 : null;
+  const alive = hbAge != null && hbAge < 5 * 60;
+
+  const save = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/kaitun", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order_id: order.order_id, request: text, notify: tell }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) toast.error(d.message || "Gagal menyimpan permintaan");
+      else {
+        setLastReq(d.last_request);
+        setEditing(false);
+        toast.success("Permintaan dikirim ke bot — dipasang dalam ±30 detik");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  let state: ReactNode;
+  if (!plan || plan.status === "skip")
+    state = <span className="text-slate-500 dark:text-slate-400">Belum ada rencana Kaitun untuk order ini</span>;
+  else if (plan.alert)
+    state = (
+      <span className="text-rose-600 dark:text-rose-400 truncate" title={plan.alert}>
+        <i className="fa-solid fa-triangle-exclamation text-[10px] mr-1"></i>
+        {plan.alert}
+      </span>
+    );
+  else if (alive)
+    state = (
+      <span className="text-emerald-600 dark:text-emerald-400 truncate">
+        <i className="fa-solid fa-heart-pulse text-[10px] mr-1"></i>
+        Berjalan · detak {Math.max(0, Math.round((hbAge || 0) / 60))} mnt lalu
+      </span>
+    );
+  else
+    state = (
+      <span className="text-amber-700 dark:text-amber-300 truncate">
+        <i className="fa-solid fa-hourglass-half text-[10px] mr-1"></i>
+        {plan.heartbeat_at ? `Detak terakhir ${timeHm(plan.heartbeat_at)}` : "Menunggu Roblox menjalankan Kaitun"}
+      </span>
+    );
+
+  return (
+    <div className="mx-4 md:mx-5 mb-2 mt-1 rounded-xl border border-indigo-100 dark:border-indigo-500/20 bg-indigo-50/60 dark:bg-indigo-500/5 text-xs">
+      <div className="px-3.5 py-2 flex items-center gap-2">
+        <i className="fa-solid fa-wand-magic-sparkles text-indigo-600 dark:text-indigo-400 shrink-0"></i>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+            {cur && plan && plan.status !== "skip"
+              ? `${cur.label}${cur.end ? ` · ${durText(cur.end - nowSec)} lagi` : ""}`
+              : "Kaitun"}
+            {plan?.status === "waiting" && <span className="font-normal text-slate-500"> · menunggu permintaan pembeli</span>}
+          </span>
+          {state}
+          {lastReq && (pending || lastReq.status === "failed") && (
+            <span className={pending ? "text-slate-500 dark:text-slate-400 truncate" : "text-rose-600 dark:text-rose-400 truncate"} title={lastReq.result || ""}>
+              <i className={`fa-solid ${pending ? "fa-spinner fa-spin" : "fa-circle-xmark"} text-[10px] mr-1`}></i>
+              {pending ? "Permintaan baru menunggu bot…" : `Permintaan gagal: ${lastReq.result || "-"}`}
+            </span>
+          )}
+        </div>
+        {steps.length > 1 && plan?.status !== "skip" && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className="shrink-0 w-7 h-7 rounded-lg text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/10 transition"
+            aria-label={open ? "Sembunyikan urutan" : "Lihat urutan"}
+            title={open ? "Sembunyikan urutan" : "Lihat urutan"}
+          >
+            <i className={`fa-solid fa-chevron-${open ? "up" : "down"} text-[11px]`}></i>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setDraft("");
+            setTell(false);
+            setEditing((v) => !v);
+          }}
+          className="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1.5 transition active:scale-[0.97]"
+          title="Atur urutan joki Kaitun untuk order ini"
+        >
+          <i className="fa-solid fa-sliders text-[11px]"></i>
+          Atur
+        </button>
+      </div>
+
+      {open && steps.length > 0 && (
+        <ol className="px-3.5 pb-2 space-y-0.5">
+          {steps.map((s, i) => (
+            <li
+              key={i}
+              className={`flex items-center gap-2 ${i === curIdx ? "font-semibold text-indigo-700 dark:text-indigo-300" : i < curIdx ? "text-slate-400 line-through" : "text-slate-600 dark:text-slate-300"}`}
+            >
+              <span className="w-4 text-right tabular-nums">{i + 1}</span>
+              <span className="flex-1 min-w-0 truncate">{s.label}</span>
+              <span className="tabular-nums text-[11px] shrink-0">
+                {s.start ? clock(s.start) : "-"}
+                {s.end ? ` – ${clock(s.end)}` : ""}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {editing && (
+        <div className="px-3.5 pb-3 pt-1 border-t border-indigo-100 dark:border-indigo-500/20 space-y-2">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={3}
+            maxLength={1000}
+            placeholder="contoh: infinite 12 jam, raid gun devil 12 jam, raid golem nightmare 12 jam"
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          />
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Pilihan: infinite, raid gun devil / golem (batu) / twin devil, boss rush, elemental (puck, ifrit, adam, guanyin,
+            statue), story, dungeon. Tambahkan normal / nightmare / abyss dan durasi (jam / menit / hari). Urutan lama diganti,
+            mulai sekarang.
+          </p>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} className="accent-indigo-600" />
+              Kirim ringkasan ke pembeli
+            </label>
+            <div className="flex-1" />
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving || !draft.trim()}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1.5 transition disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <i className={`fa-solid ${saving ? "fa-spinner fa-spin" : "fa-paper-plane"} text-[11px]`}></i>
+              Simpan
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Foto bukti akun sudah masuk game (diambil bot) — klik untuk lihat besar. Pembeli melihat foto yang sama. */
 function JoinShot({ order }: { order: JokiOrder }) {
   const toast = useToast();
@@ -1046,6 +1267,7 @@ export default function JokiOrderCard({
       <RfSlot order={order} />
       {!isCompletedByBot && <RamJoin order={order} ram={ramInfo} />}
       <JoinShot order={order} />
+      <KaitunPanel order={order} now={now} />
       <MyNote order={order} />
 
       {/* ═══ BOT SEDANG PROSES ═══ */}
