@@ -1,6 +1,7 @@
 // app/api/bot/ram/drop/route.ts — bot di PC melapor akun terputus / kena kick / crash.
 // Body: { user_id, kind: "disconnect" | "crash" | "elsewhere" | "cheat", code?, rejoin_by?: "roalt" | "bot" }
-//   rejoin_by "roalt" → join ulang diurus RoALT di PC; di sini hanya dicatat (catatan card + hitung waktu hilang)
+//   rejoin_by "roalt" → join ulang diurus RoALT di PC; di sini hanya dicatat (catatan card + hitung waktu hilang),
+//   KECUALI elsewhere: RoALT tidak pernah menjoin ulang Error 264/273, jadi tetap dijoin ulang lewat antrean bot
 // Hanya untuk card yang masih processing, di-join lewat RAM, dan tidak di HP Redfinger:
 //   • disconnect / crash → join ulang otomatis (maks. MAX_PER_HOUR kali per jam per card)
 //   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → join ulang selama waktu joki berjalan (maks 3x/jam), waktu hilang tidak diganti
@@ -103,7 +104,9 @@ export async function POST(request: Request) {
   // Join ulang diurus pengelola akun di PC (RoALT, sesuai pilihan pemilik) → di sini hanya dicatat: catatan di card dan
   // mulai menghitung waktu yang hilang. Saat RoALT berhasil memasukkan akunnya lagi, bot melapor lewat /bot/ram/joined
   // → card "Masuk game", catatan jadi "— masuk lagi HH.MM", dan waktunya diganti.
-  if (body.rejoin_by === "roalt") {
+  // RoALT sendiri TIDAK pernah menjoin ulang "dibuka di tempat lain" (Error 264/273), jadi kasus itu tetap diurus
+  // dari sini lewat antrean join bot (yang meluncurkan lewat RoALT) — dengan batas MAX_PER_HOUR yang sama.
+  if (body.rejoin_by === "roalt" && kind !== "elsewhere") {
     await supabaseAdmin
       .from("joki_orders")
       .update({ ram_drop_note: `${hm()} · ${what} — join ulang oleh RoALT`, ram_drop_at: now, ram_down_since: downSince })
