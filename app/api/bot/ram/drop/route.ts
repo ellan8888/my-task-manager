@@ -147,5 +147,10 @@ export async function POST(request: Request) {
       ram_down_since: downSince,
     })
     .eq("order_id", order.order_id);
-  return NextResponse.json({ success: true, action: r.ok ? "rejoin" : `skip: ${r.message}` });
+  return NextResponse.json({
+    success: true,
+    action: r.ok ? "rejoin" : `skip: ${r.message}`,
+    // bot mengabari pembeli lewat chat Itemku (hanya untuk "dibuka di tempat lain")
+    order_id: kind === "elsewhere" && r.ok ? order.order_id : undefined,
+  });
 }

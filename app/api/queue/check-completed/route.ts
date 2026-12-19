@@ -41,6 +41,7 @@ export async function POST() {
       .eq("queue_status", "processing")
       .eq("completed", false)
       .not("estimated_end_at", "is", null)
+      .is("ram_down_since", null) // akun sedang bermasalah → waktu dijeda, belum boleh selesai
       .lte("estimated_end_at", now);
 
     if (countdownError) console.error("[CheckCompleted] Countdown error:", countdownError);

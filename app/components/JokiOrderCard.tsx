@@ -1,5 +1,6 @@
 "use client";
 
+import { effectiveNow, isJokiPaused } from "@/lib/jokiPause";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { JokiOrder, RamAccount, RamInfo } from "@/lib/types";
@@ -540,7 +541,9 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
   const alive = hbAge != null && hbAge < 5 * 60;
 
   // Sisa waktu pesanan (dari jam selesai di kartu) — dasar bar "terisi"
-  const remainMin = order.estimated_end_at ? Math.max(0, Math.round((Date.parse(order.estimated_end_at) - now) / 60000)) : 0;
+  const remainMin = order.estimated_end_at
+    ? Math.max(0, Math.round((Date.parse(order.estimated_end_at) - effectiveNow(order, now)) / 60000))
+    : 0;
   const usedMin = rows.reduce((a, r) => a + r.min, 0);
 
   const openForm = () => {
@@ -1145,10 +1148,13 @@ export default function JokiOrderCard({
   })();
 
   // ── Countdown ───────────────────────────────────────────────
-  const remaining = order.estimated_end_at ? Math.max(0, new Date(order.estimated_end_at).getTime() - now) : 0;
+  // Akun bermasalah (terputus/crash/macet) → waktu dijeda: hitung mundur berhenti di awal masalah.
+  const paused = isJokiPaused(order);
+  const cdNow = effectiveNow(order, now);
+  const remaining = order.estimated_end_at ? Math.max(0, new Date(order.estimated_end_at).getTime() - cdNow) : 0;
   const countdownText = (() => {
     if (!order.estimated_end_at) return "";
-    if (remaining === 0) return "Segera selesai";
+    if (remaining === 0 && !paused) return "Segera selesai";
     const h = Math.floor(remaining / 3600000);
     const m = Math.floor((remaining % 3600000) / 60000);
     const s = Math.floor((remaining % 60000) / 1000);
@@ -1159,7 +1165,7 @@ export default function JokiOrderCard({
     const start = new Date(order.created_at).getTime();
     const end = new Date(order.estimated_end_at).getTime();
     if (end <= start) return 100;
-    return Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100));
+    return Math.min(100, Math.max(0, ((cdNow - start) / (end - start)) * 100));
   })();
 
   const game = gameFromTitle(order.product);
@@ -1411,20 +1417,34 @@ export default function JokiOrderCard({
               <div className="flex items-center justify-between text-xs">
                 <span
                   className={`font-mono font-bold flex items-center gap-1.5 ${
-                    remaining === 0 ? "text-rose-500 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"
+                    paused
+                      ? "text-sky-600 dark:text-sky-400"
+                      : remaining === 0
+                        ? "text-rose-500 dark:text-rose-400"
+                        : "text-amber-600 dark:text-amber-400"
                   }`}
+                  title={paused ? "Akun sedang bermasalah — waktu joki dijeda sampai akun masuk game lagi" : undefined}
                 >
-                  <i className="fa-regular fa-clock"></i>
-                  Sisa {countdownText}
+                  <i className={paused ? "fa-solid fa-pause" : "fa-regular fa-clock"}></i>
+                  {paused ? "Dijeda" : "Sisa"} {countdownText}
                 </span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                   <i className="fa-solid fa-flag-checkered"></i>
-                  Selesai{" "}
-                  {new Date(order.estimated_end_at!).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB
+                  {paused ? (
+                    "Mundur selama dijeda"
+                  ) : (
+                    <>
+                      Selesai{" "}
+                      {new Date(order.estimated_end_at!).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB
+                    </>
+                  )}
                 </span>
               </div>
               <div className="w-full h-2 bg-slate-100 dark:bg-slate-950 rounded-full overflow-hidden border border-slate-200 dark:border-slate-800">
-                <div className="h-full bg-linear-to-r from-amber-400 to-amber-500 transition-all duration-1000" style={{ width: `${countdownPct}%` }} />
+                <div
+                  className={`h-full transition-all duration-1000 ${paused ? "bg-sky-400" : "bg-linear-to-r from-amber-400 to-amber-500"}`}
+                  style={{ width: `${countdownPct}%` }}
+                />
               </div>
             </>
           )}

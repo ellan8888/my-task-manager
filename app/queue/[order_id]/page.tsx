@@ -1,5 +1,6 @@
 "use client";
 
+import { effectiveNow, isJokiPaused } from "@/lib/jokiPause";
 import { useEffect, useRef, useState } from "react";
 import { useOrdersChanged } from "@/app/hooks/useOrdersChanged";
 import { useParams } from "next/navigation";
@@ -61,6 +62,7 @@ type QueueOrder = {
   target_unit: string | null;
   ram_shot_at?: string | null; // foto bukti akun sudah masuk game
   ram_downtime_sec?: number | null; // waktu tambahan karena akun sempat terputus
+  ram_down_since?: string | null; // akun sedang bermasalah sejak (waktu joki dijeda)
 };
 
 function formatShortNumber(n: number): string {
@@ -551,7 +553,7 @@ useEffect(() => {
             <CountdownHero
               startIso={order.processing_started_at}
               endIso={order.estimated_end_at}
-              now={now}
+              now={effectiveNow(order, now)}
               isAdmin={isAdmin}
               saving={saving}
               onQuickAdd={handleAddTime}
@@ -577,6 +579,14 @@ useEffect(() => {
             </h2>
             <p className="text-sm text-slate-400">{statusConfig.subtitle}</p>
           </div>
+          )}
+
+          {/* Akun sedang bermasalah → waktu joki dijeda */}
+          {isJokiPaused(order) && (
+            <p className="mt-4 text-center text-xs text-sky-600 dark:text-sky-400 flex items-center justify-center gap-1.5">
+              <i className="fa-solid fa-pause"></i>
+              Akun sedang terputus — waktu joki dijeda sampai akun masuk game lagi
+            </p>
           )}
 
           {/* Waktu tambahan karena akun sempat terputus */}
