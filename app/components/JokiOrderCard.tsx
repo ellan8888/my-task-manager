@@ -449,8 +449,8 @@ type KaitunReq = { id: number; request: string; status: string; result: string |
 
 const isKaitunGame = (product: string | null) => /anime pixel legends/i.test(product || "");
 
-type KMode = "infinite" | "story" | "bossrush" | "arsenal" | "golem" | "twin";
-type KDiff = "Normal" | "Nightmare" | "Abyss";
+type KMode = "infinite" | "story" | "bossrush" | "arsenal" | "golem" | "twin" | "krampus";
+type KDiff = "Normal" | "Nightmare" | "Abyss" | "Blizzard";
 type KRow = { mode: KMode; diff: KDiff; min: number };
 const K_MODES: { v: KMode; label: string; req: string; raid?: boolean }[] = [
   { v: "infinite", label: "Infinite", req: "infinite" },
@@ -459,15 +459,30 @@ const K_MODES: { v: KMode; label: string; req: string; raid?: boolean }[] = [
   { v: "arsenal", label: "Arsenal Horror (gun devil)", req: "raid arsenal horror", raid: true },
   { v: "golem", label: "Siege Golem (batu)", req: "raid siege golem", raid: true },
   { v: "twin", label: "Twin Devils", req: "raid twin devils", raid: true },
+  { v: "krampus", label: "Krampus (event)", req: "raid krampus", raid: true },
 ];
 const K_DIFFS: KDiff[] = ["Normal", "Nightmare", "Abyss"];
+// Krampus tidak punya Abyss: tingkat ke-3-nya Blizzard
+const K_DIFFS_KRAMPUS: KDiff[] = ["Normal", "Nightmare", "Blizzard"];
 const kIsRaid = (m: KMode) => !!K_MODES.find((x) => x.v === m)?.raid;
+const kDiffsFor = (m: KMode) => (m === "krampus" ? K_DIFFS_KRAMPUS : K_DIFFS);
+/** Pindah boss: Abyss ↔ Blizzard (sama-sama tingkat ke-3) */
+const kFitDiff = (m: KMode, d: KDiff): KDiff =>
+  m === "krampus" ? (d === "Abyss" ? "Blizzard" : d) : d === "Blizzard" ? "Abyss" : d;
 
 /** Label langkah dari bot ("Raid Siege Golem (Nightmare)") → isi baris form */
 function rowFromLabel(label: string, min: number): KRow {
   const l = label.toLowerCase();
-  const diff: KDiff = l.includes("abyss") ? "Abyss" : l.includes("nightmare") ? "Nightmare" : "Normal";
-  const mode: KMode = l.includes("arsenal")
+  const diff: KDiff = l.includes("blizzard")
+    ? "Blizzard"
+    : l.includes("abyss")
+      ? "Abyss"
+      : l.includes("nightmare")
+        ? "Nightmare"
+        : "Normal";
+  const mode: KMode = l.includes("krampus")
+    ? "krampus"
+    : l.includes("arsenal")
     ? "arsenal"
     : l.includes("golem")
       ? "golem"
@@ -694,7 +709,10 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
               <span className="text-right tabular-nums text-slate-400">{i + 1}</span>
               <select
                 value={r.mode}
-                onChange={(e) => setRow(i, { mode: e.target.value as KMode })}
+                onChange={(e) => {
+                  const mode = e.target.value as KMode;
+                  setRow(i, { mode, diff: kFitDiff(mode, r.diff) });
+                }}
                 className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-400"
                 aria-label={`Mode langkah ${i + 1}`}
               >
@@ -722,7 +740,7 @@ function KaitunPanel({ order, now }: { order: JokiOrder; now: number }) {
               </button>
               <div className="col-start-2 sm:col-start-auto flex gap-1">
                 {kIsRaid(r.mode) ? (
-                  K_DIFFS.map((d) => (
+                  kDiffsFor(r.mode).map((d) => (
                     <button
                       key={d}
                       type="button"
