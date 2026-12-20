@@ -5,6 +5,7 @@
 //   • status join → "Masuk game HH.MM" (bukan lagi "Sedang masuk game…" / gagal)
 //   • antrean join yang masih menunggu dibatalkan → bot tidak membuka jendela kedua (yang akan saling tendang)
 //   • catatan terputus ditutup dan waktu yang hilang diganti (sama seperti join ulang otomatis)
+import { cardIsAccount } from "@/lib/ramNames";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
 
   const { data: acc } = await supabaseAdmin
     .from("ram_accounts")
-    .select("username, username_lc")
+    .select("username, username_lc, names")
     .eq("user_id", userId)
     .maybeSingle();
   if (!acc) return NextResponse.json({ success: true, orders: [] });
@@ -42,14 +43,14 @@ export async function POST(request: Request) {
   const { data: cards, error } = await supabaseAdmin
     .from("joki_orders")
     .select("order_id, roblox_username, ram_join_status, ram_join_at, ram_shot_path, ram_autojoin_at, rf_slot")
-    .ilike("roblox_username", acc.username_lc)
+    .not("roblox_username", "is", null)
     .eq("completed", false)
     .eq("queue_status", "processing");
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
 
   const out: { order_id: string; username: string; need_shot: boolean }[] = [];
   for (const c of cards ?? []) {
-    if ((c.roblox_username || "").toLowerCase() !== acc.username_lc) continue;   // ilike: pastikan persis
+    if (!cardIsAccount(c.roblox_username, acc)) continue;   // username asli ATAU nama lain akun (nama tampilan/alias)
     if (c.rf_slot != null) continue;                                                // dikerjakan di HP Redfinger, bukan RAM
     // sudah tercatat masuk game sesudah waktu ini → tidak ada yang perlu diubah
     if (c.ram_join_status === "joined" && c.ram_join_at && new Date(c.ram_join_at).getTime() >= at.getTime()) continue;

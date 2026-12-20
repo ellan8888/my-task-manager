@@ -7,6 +7,7 @@
 //   • elsewhere (Error 273: akun dibuka di tempat lain, mis. pembeli login) → join ulang selama waktu joki berjalan (maks 3x/jam), waktu hilang tidak diganti
 //   • cheat (di-kick anti-cheat game, mis. "removed for cheating | CODE BAC-…") → tetap join ulang seperti terputus
 //     biasa (keputusan pemilik), hanya catatannya di card yang berbeda
+import { cardIsAccount } from "@/lib/ramNames";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
@@ -28,18 +29,23 @@ export async function POST(request: Request) {
   const code = /^\d{3}$/.test(String(body.code ?? "")) ? String(body.code) : "";
   if (!Number.isFinite(userId) || !kind) return NextResponse.json({ success: false, message: "Data tidak valid" }, { status: 400 });
 
-  const { data: acc } = await supabaseAdmin.from("ram_accounts").select("username, username_lc").eq("user_id", userId).maybeSingle();
+  const { data: acc } = await supabaseAdmin
+    .from("ram_accounts")
+    .select("username, username_lc, names")
+    .eq("user_id", userId)
+    .maybeSingle();
   if (!acc) return NextResponse.json({ success: true, action: "ignore" });
 
   const { data: orders } = await supabaseAdmin
     .from("joki_orders")
     .select("order_id, product, roblox_username, rf_slot, joki_name, ram_join_status, ram_join_at, ram_down_since")
-    .ilike("roblox_username", acc.username_lc.replace(/[%_\\]/g, "\\$&"))
+    .not("roblox_username", "is", null)
     .eq("queue_status", "processing")
     .eq("completed", false)
     .is("rf_slot", null)
     .in("ram_join_status", ["joined", "failed"]);
-  const order = orders?.[0];
+  // username asli ATAU nama lain akun (nama tampilan / alias RoALT)
+  const order = (orders ?? []).find((o) => cardIsAccount(o.roblox_username, acc));
   if (!order) return NextResponse.json({ success: true, action: "ignore" });
 
   // Kejadian dari sesi LAMA (sebelum akun terakhir kali berhasil masuk game) → abaikan.

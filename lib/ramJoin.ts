@@ -1,5 +1,6 @@
 // lib/ramJoin.ts — join game otomatis lewat RAM: cari game dari judul produk, antrean join, status di card.
 // Server only (kecuali gameFromProduct / resolveGame yang juga aman dipakai di browser — lihat ramJoinShared.ts).
+import { findRamAccount } from "@/lib/ramNames";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { gameFromProduct, resolveGame, type RobloxGame } from "@/lib/ramJoinShared";
 
@@ -21,12 +22,17 @@ export async function loadGames(): Promise<RobloxGame[]> {
 
 /** Username (huruf kecil) yang ada di RAM — hanya kalau daftarnya masih segar. */
 export async function loadRamUsernames(): Promise<{ fresh: boolean; usernames: Set<string>; seenAt: string | null }> {
-  const { data, error } = await supabaseAdmin.from("ram_accounts").select("username_lc, seen_at");
+  const { data, error } = await supabaseAdmin.from("ram_accounts").select("username_lc, names, seen_at");
   if (error) throw new Error(error.message);
   const rows = data ?? [];
   const seenAt = rows.reduce<string | null>((m, r) => (!m || r.seen_at > m ? r.seen_at : m), null);
   const fresh = !!seenAt && Date.now() - new Date(seenAt).getTime() < RAM_ACCOUNTS_FRESH_SEC * 1000;
-  return { fresh, usernames: new Set(fresh ? rows.map((r) => r.username_lc) : []), seenAt };
+  // nama lain akun (nama tampilan / alias RoALT) juga dihitung "ada di RAM"
+  return {
+    fresh,
+    usernames: new Set(fresh ? rows.flatMap((r) => [r.username_lc, ...((r.names as string[] | null) || [])]) : []),
+    seenAt,
+  };
 }
 
 type OrderForJoin = {
@@ -60,11 +66,13 @@ export async function queueJoin(
     };
   }
 
+  // kartu boleh memakai nama lain akun → antrean memakai username ASLI (bot & RoALT mengenalnya)
+  const acc = await findRamAccount(uname);
   const { data, error } = await supabaseAdmin
     .from("ram_join_jobs")
     .insert({
       order_id: order.order_id,
-      username: uname,
+      username: acc?.username ?? uname,
       place_id: game.place_id,
       source,
       requested_by: ctx.requestedBy ?? null,

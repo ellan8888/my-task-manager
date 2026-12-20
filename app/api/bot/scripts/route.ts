@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
+import { findRamAccount } from "@/lib/ramNames";
 
 export const dynamic = "force-dynamic";
 
@@ -23,12 +24,16 @@ export async function GET(request: Request) {
     .ilike("product", "%steal an egg%")
     .limit(200);
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
-  const assign = (data || [])
-    .filter((o) => isStealAnEgg(o.product as string | null) && (o.roblox_username as string | null)?.trim())
-    .map((o) => ({
-      username: String(o.roblox_username).trim().replace(/^@/, ""),
-      script: "venyx",
-      order_id: o.order_id as string,
-    }));
+  const picked = (data || []).filter(
+    (o) => isStealAnEgg(o.product as string | null) && (o.roblox_username as string | null)?.trim(),
+  );
+  // kartu boleh memakai nama lain akun (nama tampilan / alias RoALT) → kirim username ASLI (dibaca script di game)
+  const assign = await Promise.all(
+    picked.map(async (o) => {
+      const card = String(o.roblox_username).trim().replace(/^@/, "");
+      const acc = await findRamAccount(card);
+      return { username: acc?.username ?? card, card_name: card, script: "venyx", order_id: o.order_id as string };
+    }),
+  );
   return NextResponse.json({ success: true, assign });
 }

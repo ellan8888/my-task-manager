@@ -1,6 +1,7 @@
 // app/api/bot/ram/next/route.ts — bot di PC minta antrean join berikutnya.
 // Sekalian memasukkan card yang baru processing ke antrean (join otomatis). Satu per satu: kalau masih ada yang
 // "launching", tidak ada antrean baru yang diberikan.
+import { findRamAccount } from "@/lib/ramNames";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
@@ -44,11 +45,7 @@ export async function POST(request: Request) {
       .select("ram_shot_path")
       .eq("order_id", job.order_id)
       .maybeSingle();
-    const { data: acc } = await supabaseAdmin
-      .from("ram_accounts")
-      .select("username, user_id")
-      .eq("username_lc", String(job.username).toLowerCase())
-      .maybeSingle();
+    const acc = await findRamAccount(String(job.username));
     return NextResponse.json({
       success: true,
       auto_queued: autoQueued,
@@ -75,11 +72,7 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (shot) {
     await supabaseAdmin.from("joki_orders").update({ ram_shot_requested_at: null }).eq("order_id", shot.order_id);
-    const { data: acc } = await supabaseAdmin
-      .from("ram_accounts")
-      .select("username, user_id")
-      .eq("username_lc", String(shot.roblox_username || "").toLowerCase())
-      .maybeSingle();
+    const acc = await findRamAccount(shot.roblox_username);
     if (acc?.user_id)
       return NextResponse.json({
         success: true,

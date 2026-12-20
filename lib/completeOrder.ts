@@ -1,6 +1,7 @@
 // lib/completeOrder.ts — tutup satu card order joki: tutup akun Roblox di RAM, hapus log egg, hapus card,
 // lalu (opsional) kabari Discord. Dipakai tombol "Selesai" (admin / pembeli) dan bot saat order
 // sudah SELESAI di Itemku (status 4). Server only.
+import { findRamAccount } from "@/lib/ramNames";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { removeFromRam } from "@/lib/ram";
 import { removeShots } from "@/lib/joinShot";
@@ -38,7 +39,7 @@ export async function completeOrderCard(
       //    Tidak bergantung pada RAM modifikasi → tetap jalan di RAM versi resmi.
       const closeQueued = await queueRobloxClose(uname, by);
       // b) Hapus akun dari RAM (API RemoveAccount — tambahan kita di RAM)
-      const ram = await removeFromRam(uname);
+      const ram = await removeFromRam((await findRamAccount(uname))?.username ?? uname);
       res.ram = ram.success || closeQueued ? "closed" : "failed";
       if (!ram.success) console.error(`[CompleteOrder] Gagal hapus akun ${uname} dari RAM: ${ram.message}`);
     }
@@ -94,11 +95,7 @@ export async function completeOrderCard(
 /** Masukkan perintah "tutup jendela Roblox" untuk bot. true kalau UserID akunnya dikenal dari daftar akun RAM. */
 async function queueRobloxClose(username: string, by: string): Promise<boolean> {
   try {
-    const { data: acc } = await supabaseAdmin
-      .from("ram_accounts")
-      .select("user_id")
-      .eq("username_lc", username.toLowerCase())
-      .maybeSingle();
+    const acc = await findRamAccount(username);   // username asli ATAU nama lain akun
     if (!acc?.user_id) return false;
     const { error } = await supabaseAdmin
       .from("ram_commands")
