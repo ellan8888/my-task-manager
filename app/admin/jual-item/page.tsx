@@ -57,7 +57,13 @@ type Config = {
   restock_accounts?: string[];
   friend_whitelist?: string[];
   ps_link?: string;
-  chop?: { enabled?: boolean; stock_account?: string; ps_link?: string; restock_accounts?: string[] };
+  chop?: {
+    enabled?: boolean;
+    stock_account?: string;
+    ps_link?: string;
+    restock_accounts?: string[];
+    fruit_rules?: { match: string; fruit: string }[];
+  };
   other_games?: OtherGame[];
   say_added?: boolean;
   delivered_wait_min?: number;
@@ -608,6 +614,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
   const [chopStock, setChopStock] = useState(c.chop?.stock_account || "");
   const [chopPs, setChopPs] = useState(c.chop?.ps_link || "");
   const [chopRestock, setChopRestock] = useState(listText(c.chop?.restock_accounts));
+  const [chopRules, setChopRules] = useState((c.chop?.fruit_rules || []).map((r) => `${r.match} = ${r.fruit}`).join("\n"));
   const [others, setOthers] = useState<OtherGame[]>(c.other_games || []);
   const [sayAdded, setSayAdded] = useState(c.say_added !== false);
   const [waitMin, setWaitMin] = useState(String(c.delivered_wait_min ?? 5));
@@ -632,6 +639,13 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
           stock_account: chopStock.trim().replace(/^@/, ""),
           ps_link: chopPs.trim(),
           restock_accounts: textList(chopRestock),
+          fruit_rules: chopRules
+            .split("\n")
+            .map((l) => {
+              const i = l.lastIndexOf("=");
+              return i > 0 ? { match: l.slice(0, i).trim(), fruit: l.slice(i + 1).trim() } : null;
+            })
+            .filter((r): r is { match: string; fruit: string } => !!r && !!r.match && !!r.fruit),
         },
         other_games: others.filter((g) => g.name.trim()),
         say_added: sayAdded,
@@ -718,6 +732,13 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
           <textarea className={input} rows={2} value={chopRestock} onChange={(e) => setChopRestock(e.target.value)} />
           <span className="text-[11px] text-slate-500">
             Permintaan trade dari akun ini diterima bot. Bot tidak memberi apa pun dan baru menekan siap setelah kamu selesai mengisi dan siap.
+          </span>
+        </div>
+        <div>
+          <span className={label}>Aturan judul produk → buah</span>
+          <textarea className={input} rows={2} value={chopRules} onChange={(e) => setChopRules(e.target.value)} placeholder="Buah Ujung; Last Zone = Gravity Papaya" />
+          <span className="text-[11px] text-slate-500">
+            Untuk produk yang judulnya tidak menyebut nama buah. Satu aturan per baris: teks di judul = nama buah persis di tas. Beberapa teks dipisah titik koma.
           </span>
         </div>
       </div>
