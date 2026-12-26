@@ -23,6 +23,14 @@ export async function GET(req: Request) {
   const g = guard(req);
   if (g.error) return g.error;
   const u = new URL(req.url);
+  if (u.searchParams.get("view") === "count") {
+    // badge sidebar: order item yang sedang berjalan & yang perlu dicek
+    const [live, attention] = await Promise.all([
+      supabaseAdmin.from("item_orders").select("id", { count: "exact", head: true }).in("status", LIVE),
+      supabaseAdmin.from("item_orders").select("id", { count: "exact", head: true }).in("status", ["problem", "unmapped", "waiting_stock"]),
+    ]);
+    return NextResponse.json({ success: true, live: live.count || 0, attention: attention.count || 0 });
+  }
   const view = u.searchParams.get("view") === "history" ? "history" : "active";
   const q = (u.searchParams.get("q") || "").trim().slice(0, 60);
   const limit = Math.min(300, Math.max(10, Number(u.searchParams.get("limit")) || 100));

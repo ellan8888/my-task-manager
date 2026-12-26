@@ -11,7 +11,7 @@ import { useToast } from "@/app/components/ToastProvider";
 import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonText } from "@/app/components/Skeleton";
 
-type ActivePage = "tasks" | "joki";
+type ActivePage = "tasks" | "joki" | "jual";
 
 type AppShellProps = {
   active: ActivePage;
@@ -217,6 +217,30 @@ export default function AppShell({
     })();
   }, [currentUser, refreshKey]);
 
+  // ── Badge Jual Item (khusus superadmin) ──────────────────────
+  const isSuper = currentUser?.role === "superadmin";
+  const [itemCount, setItemCount] = useState<{ live: number; attention: number } | null>(null);
+  useEffect(() => {
+    if (!isSuper) return;
+    let stop = false;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/jual-item?view=count", { cache: "no-store" });
+        const d = await r.json();
+        if (!stop && d.success) setItemCount({ live: d.live, attention: d.attention });
+      } catch {
+        // badge tidak wajib
+      }
+    };
+    const first = setTimeout(load, 0);
+    const t = setInterval(load, 60_000);
+    return () => {
+      stop = true;
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [isSuper, refreshKey]);
+
   const tasksOpen = counts.tasksTotal - counts.tasksDone;
   const progressPct = counts.tasksTotal > 0 ? Math.round((counts.tasksDone / counts.tasksTotal) * 100) : 0;
   const initial = (currentUser?.display_name || currentUser?.username || "?").charAt(0).toUpperCase();
@@ -354,6 +378,30 @@ export default function AppShell({
                   Live
                 </span>
               </Link>
+
+              {isSuper && (
+                <>
+                  <NavGroupLabel>Jual Item</NavGroupLabel>
+                  <Link
+                    href="/jual-item"
+                    onClick={closeOnMobile}
+                    className={`${navBase} ${active === "jual" ? navActive : navIdle}`}
+                  >
+                    <NavIcon icon="fa-cart-flatbed" active={active === "jual"} />
+                    <span>Jual Item</span>
+                    {itemCount?.attention ? (
+                      <span
+                        className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500 text-white"
+                        title="Perlu dicek"
+                      >
+                        {itemCount.attention}
+                      </span>
+                    ) : (
+                      <NavBadge count={itemCount?.live || 0} active={active === "jual"} />
+                    )}
+                  </Link>
+                </>
+              )}
 
             </nav>
 

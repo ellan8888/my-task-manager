@@ -126,7 +126,7 @@ export async function POST(req: Request) {
               ? "Harga pesaing berubah"
               : `${ours.length} harga pesaing berubah`,
           body: lines.join("\n"),
-          url: "/admin/jual-item?tab=pasar",
+          url: "/jual-item?tab=pasar",
           kind: "sistem",
           tag: "item-market",
         }).catch(() => {});

@@ -69,7 +69,7 @@ export async function POST(req: Request) {
         to: "ellan",
         title: fresh.length === 1 ? "Jual Item perlu dicek" : `${fresh.length} order Jual Item perlu dicek`,
         body: lines.slice(0, 5).join("\n"),
-        url: "/admin/jual-item",
+        url: "/jual-item",
         kind: "bot",
         tag: "jual-item",
       }).catch(() => {});
