@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     .select("product_id, name, url, shop, is_own, kind, fruit, unit_qty, price, unit_price, sold, first_seen, last_seen, changed_at")
     .eq("game", game)
     .eq("active", true)
-    .gt("sold", 0)
+    .or("sold.gt.0,is_own.eq.true")
     .order("unit_price", { ascending: true, nullsFirst: false })
     .limit(600);
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
