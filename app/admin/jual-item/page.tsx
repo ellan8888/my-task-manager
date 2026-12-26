@@ -346,8 +346,11 @@ function Dot({ ok, warn }: { ok: boolean; warn?: boolean }) {
 
 function BotStrip({ st, now }: { st: BotState | null; now: number }) {
   if (!st) return null;
-  const aplAlive = !!st.apl?.bot_at && now - (st.apl.bot_at || 0) < 90;
-  const chopAlive = !!st.chop?.bot_at && now - (st.chop.bot_at || 0) < 90;
+  // bot trade dianggap hidup kalau catatannya ATAU isi tas (ditulis tiap ±10 dtk) masih baru
+  const aplSeen = Math.max(st.apl?.bot_at || 0, st.apl?.stock_at || 0);
+  const chopSeen = Math.max(st.chop?.bot_at || 0, st.chop?.stock_at || 0);
+  const aplAlive = !!aplSeen && now - aplSeen < 90;
+  const chopAlive = !!chopSeen && now - chopSeen < 90;
   const tickOk = !!st.last_tick && now - st.last_tick < 120;
   const item = (label: string, ok: boolean, text: string, icon: string, warn = false) => (
     <div className="flex items-center gap-3 min-w-0">
@@ -368,7 +371,7 @@ function BotStrip({ st, now }: { st: BotState | null; now: number }) {
       {item(
         `Bot trade APL · ${st.apl?.stock_account || "-"}`,
         aplAlive,
-        aplAlive ? "aktif di game" : `tidak aktif (${ago(st.apl?.bot_at, now)})`,
+        aplAlive ? "aktif di game" : `tidak aktif (${ago(aplSeen || null, now)})`,
         "fa-dragon",
         !aplAlive,
       )}
@@ -376,7 +379,7 @@ function BotStrip({ st, now }: { st: BotState | null; now: number }) {
         ? item(
             `Bot trade Chop · ${st.chop?.stock_account || "-"}`,
             chopAlive,
-            chopAlive ? "aktif di game" : `tidak aktif (${ago(st.chop?.bot_at, now)})`,
+            chopAlive ? "aktif di game" : `tidak aktif (${ago(chopSeen || null, now)})`,
             "fa-tree",
             !chopAlive,
           )
