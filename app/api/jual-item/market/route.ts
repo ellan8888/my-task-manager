@@ -1,0 +1,94 @@
+// app/api/jual-item/market/route.ts — tab Pasar di Jual Item (khusus superadmin).
+//   GET ?game=chop-a-tree-and-grow-an-egg → { listings, changes, scanned_at }
+//   listings: produk aktif yang sudah terjual (jenis item + harga per satuan + terjual 24 jam + perubahan terakhir)
+//   changes : perubahan harga terbaru (naik / turun) semua toko
+import { NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getSession, isSuperadmin } from "@/lib/auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Hist = { product_id: number; price: number | null; prev_price: number | null; sold: number | null; at: string };
+
+export async function GET(req: Request) {
+  const s = getSession(req);
+  if (!s) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+  if (!isSuperadmin(s)) return NextResponse.json({ success: false, message: "Khusus superadmin" }, { status: 403 });
+  const game = new URL(req.url).searchParams.get("game") || "chop-a-tree-and-grow-an-egg";
+
+  const { data: rows, error } = await supabaseAdmin
+    .from("item_market")
+    .select("product_id, name, url, shop, is_own, kind, fruit, unit_qty, price, unit_price, sold, first_seen, last_seen, changed_at")
+    .eq("game", game)
+    .eq("active", true)
+    .gt("sold", 0)
+    .order("unit_price", { ascending: true, nullsFirst: false })
+    .limit(600);
+  if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+  const ids = (rows || []).map((r) => r.product_id);
+
+  const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
+  const dayAgo = Date.now() - 86400_000;
+  let hist: Hist[] = [];
+  if (ids.length) {
+    const { data } = await supabaseAdmin
+      .from("item_market_history")
+      .select("product_id, price, prev_price, sold, at")
+      .in("product_id", ids)
+      .gte("at", weekAgo)
+      .order("at", { ascending: true })
+      .limit(20000);
+    hist = (data || []) as Hist[];
+  }
+  const byId = new Map<number, Hist[]>();
+  for (const h of hist) {
+    const k = Number(h.product_id);
+    if (!byId.has(k)) byId.set(k, []);
+    byId.get(k)!.push(h);
+  }
+
+  const listings = (rows || []).map((r) => {
+    const hs = byId.get(Number(r.product_id)) || [];
+    // terjual 24 jam: terjual sekarang − terjual terakhir yang tercatat sebelum 24 jam lalu (atau pertama terlihat)
+    let base: number | null = null;
+    for (const h of hs) {
+      if (Date.parse(h.at) <= dayAgo) base = h.sold;
+      else break;
+    }
+    if (base === null && hs.length && Date.parse(hs[0].at) > dayAgo) base = hs[0].sold;
+    const sold24 = base !== null && r.sold !== null ? Math.max(0, r.sold - base) : null;
+    const lastChange = [...hs].reverse().find((h) => h.prev_price !== null && h.price !== h.prev_price) || null;
+    return {
+      ...r,
+      unit_price: r.unit_price === null ? null : Number(r.unit_price),
+      sold_24h: sold24,
+      tracked_since: hs.length ? hs[0].at : r.first_seen,
+      last_change: lastChange ? { from: lastChange.prev_price, to: lastChange.price, at: lastChange.at } : null,
+    };
+  });
+
+  const names = new Map((rows || []).map((r) => [Number(r.product_id), r]));
+  const changes = hist
+    .filter((h) => h.prev_price !== null && h.price !== null && h.price !== h.prev_price)
+    .slice(-80)
+    .reverse()
+    .map((h) => {
+      const r = names.get(Number(h.product_id));
+      return {
+        product_id: h.product_id,
+        shop: r?.shop || null,
+        name: r?.name || null,
+        url: r?.url || null,
+        is_own: !!r?.is_own,
+        kind: r?.kind || null,
+        fruit: r?.fruit || null,
+        from: h.prev_price,
+        to: h.price,
+        at: h.at,
+      };
+    });
+
+  const scanned = (rows || []).reduce<string | null>((a, r) => (!a || r.last_seen > a ? r.last_seen : a), null);
+  return NextResponse.json({ success: true, listings, changes, scanned_at: scanned });
+}

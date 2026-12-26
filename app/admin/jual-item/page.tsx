@@ -8,6 +8,7 @@ import { useToast } from "@/app/components/ToastProvider";
 import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { EmptyState, FilterPill, PillTabs, SearchInput, StatCard } from "@/app/components/ui";
+import MarketView from "./MarketView";
 
 type Ev = { t?: number; kind?: string; msg?: string };
 type ItemOrder = {
@@ -130,7 +131,7 @@ const fmtTime = (s?: string | null) =>
 const listText = (v?: string[]) => (v || []).join("\n");
 const textList = (s: string) => s.split(/[\n,]/).map((x) => x.trim().replace(/^@/, "")).filter(Boolean);
 
-type Tab = "active" | "history" | "stock" | "settings";
+type Tab = "active" | "history" | "stock" | "pasar" | "settings";
 
 export default function JualItemPage() {
   const toast = useToast();
@@ -162,6 +163,15 @@ export default function JualItemPage() {
     const r = await fetch(`/api/jual-item?view=history&limit=150&q=${encodeURIComponent(term)}`, { cache: "no-store" });
     const j = await r.json();
     if (j.success) setHistory(j.orders);
+  }, []);
+
+  useEffect(() => {
+    // dibuka dari notifikasi (…?tab=pasar)
+    const want = new URLSearchParams(window.location.search).get("tab");
+    const t0 = setTimeout(() => {
+      if (want === "pasar" || want === "stock" || want === "settings" || want === "history") setTab(want);
+    }, 0);
+    return () => clearTimeout(t0);
   }, []);
 
   useEffect(() => {
@@ -276,6 +286,9 @@ export default function JualItemPage() {
             <FilterPill active={tab === "stock"} onClick={() => setTab("stock")}>
               <i className="fa-solid fa-boxes-stacked"></i> Stok
             </FilterPill>
+            <FilterPill active={tab === "pasar"} onClick={() => setTab("pasar")}>
+              <i className="fa-solid fa-chart-line"></i> Pasar
+            </FilterPill>
             <FilterPill active={tab === "settings"} onClick={() => setTab("settings")}>
               <i className="fa-solid fa-sliders"></i> Pengaturan
             </FilterPill>
@@ -310,6 +323,8 @@ export default function JualItemPage() {
           ))}
 
         {tab === "stock" && <StockView st={st} now={now} />}
+
+        {tab === "pasar" && <MarketView />}
 
         {tab === "settings" &&
           (data?.settings ? (
