@@ -50,7 +50,7 @@ type BotState = {
   };
   catalog?: { ok?: boolean; at?: number; new?: { name: string; at: number }[] };
   counts?: Record<string, number>;
-  friends?: { error?: string; via?: string; count?: number };
+  friends?: { error?: string; via?: string; count?: number; pending?: number; chop_count?: number; chop_pending?: number };
 };
 type Command = { id: number; order_id: string; action: string; status: string; result: string | null; created_at: string };
 type OtherGame = { name: string; stock: string; restock?: string; ps_link: string };
@@ -270,7 +270,13 @@ export default function JualItemPage() {
             icon="fa-user-group"
             color={st?.friends?.error ? "amber" : "indigo"}
             footerIcon={st?.friends?.error ? "fa-plug-circle-exclamation" : "fa-user-check"}
-            footerText={st?.friends?.error ? st.friends.error.slice(0, 60) : "pembeli diterima lewat RoALT"}
+            footerText={
+              st?.friends?.error
+                ? st.friends.error.slice(0, 60)
+                : st?.friends?.chop_count != null
+                  ? `teman APL ${st.friends.count ?? "-"} · Chop ${st.friends.chop_count}`
+                  : "pembeli diterima lewat RoALT"
+            }
           />
         </div>
 
