@@ -24,6 +24,8 @@ export const KIND_STYLE: Record<string, { icon: string; cls: string; label: stri
   penarikan: { icon: "fa-money-bill-transfer", cls: "bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400", label: "Penarikan" },
   transfer: { icon: "fa-right-left", cls: "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400", label: "Transfer" },
   joki: { icon: "fa-gamepad", cls: "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400", label: "Jokian" },
+  jual_item: { icon: "fa-cart-flatbed", cls: "bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400", label: "Jual item" },
+  pasar_item: { icon: "fa-chart-line", cls: "bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-400", label: "Pasar item" },
   bot: { icon: "fa-robot", cls: "bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400", label: "Bot" },
   reminder: { icon: "fa-clock", cls: "bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400", label: "Pengingat" },
   sistem: { icon: "fa-circle-info", cls: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300", label: "Info" },

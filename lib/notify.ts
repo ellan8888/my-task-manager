@@ -11,7 +11,7 @@ import webpush from "web-push";
 import { createECDH } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
-export const NOTIFY_KINDS = ["akun_laku", "chat", "penarikan", "transfer", "joki", "bot", "reminder", "sistem"] as const;
+export const NOTIFY_KINDS = ["akun_laku", "chat", "penarikan", "transfer", "joki", "jual_item", "pasar_item", "bot", "reminder", "sistem"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
 export const KIND_LABEL: Record<NotifyKind, string> = {
@@ -20,6 +20,8 @@ export const KIND_LABEL: Record<NotifyKind, string> = {
   penarikan: "Penarikan saldo",
   transfer: "Transfer & redeem",
   joki: "Order jokian",
+  jual_item: "Jual item (order perlu dicek)",
+  pasar_item: "Harga pesaing item",
   bot: "Status bot",
   reminder: "Pengingat task",
   sistem: "Lainnya",
