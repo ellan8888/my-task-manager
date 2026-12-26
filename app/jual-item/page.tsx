@@ -51,6 +51,7 @@ type BotState = {
   catalog?: { ok?: boolean; at?: number; new?: { name: string; at: number }[] };
   counts?: Record<string, number>;
   friends?: { error?: string; via?: string; count?: number; pending?: number; chop_count?: number; chop_pending?: number };
+  rejoins?: { stock: string; why: string; ok: boolean; msg: string; t: number }[];
 };
 type Command = { id: number; order_id: string; action: string; status: string; result: string | null; created_at: string };
 type OtherGame = { name: string; stock: string; restock?: string; ps_link: string };
@@ -392,6 +393,14 @@ function BotStrip({ st, now }: { st: BotState | null; now: number }) {
             !chopAlive,
           )
         : item("Chop a Tree", false, "nonaktif", "fa-tree", true)}
+      {st.rejoins?.length ? (
+        <p className="sm:col-span-3 text-xs text-slate-500 flex items-center gap-1.5">
+          <i className="fa-solid fa-rotate text-violet-500"></i>
+          Rejoin otomatis terakhir: <b className="text-slate-700 dark:text-slate-300">{st.rejoins[0].stock}</b> {ago(st.rejoins[0].t, now)} —{" "}
+          {st.rejoins[0].why}
+          {st.rejoins[0].ok ? "" : ` (gagal: ${st.rejoins[0].msg})`}
+        </p>
+      ) : null}
     </div>
   );
 }
