@@ -50,14 +50,14 @@ type BotState = {
   friends?: { error?: string; via?: string; count?: number };
 };
 type Command = { id: number; order_id: string; action: string; status: string; result: string | null; created_at: string };
-type OtherGame = { name: string; stock: string; ps_link: string };
+type OtherGame = { name: string; stock: string; restock?: string; ps_link: string };
 type Config = {
   enabled?: boolean;
   stock_accounts?: string[];
   restock_accounts?: string[];
   friend_whitelist?: string[];
   ps_link?: string;
-  chop?: { enabled?: boolean; stock_account?: string; ps_link?: string };
+  chop?: { enabled?: boolean; stock_account?: string; ps_link?: string; restock_accounts?: string[] };
   other_games?: OtherGame[];
   say_added?: boolean;
   delivered_wait_min?: number;
@@ -607,6 +607,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
   const [chopOn, setChopOn] = useState(!!c.chop?.enabled);
   const [chopStock, setChopStock] = useState(c.chop?.stock_account || "");
   const [chopPs, setChopPs] = useState(c.chop?.ps_link || "");
+  const [chopRestock, setChopRestock] = useState(listText(c.chop?.restock_accounts));
   const [others, setOthers] = useState<OtherGame[]>(c.other_games || []);
   const [sayAdded, setSayAdded] = useState(c.say_added !== false);
   const [waitMin, setWaitMin] = useState(String(c.delivered_wait_min ?? 5));
@@ -626,7 +627,12 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         restock_accounts: textList(restock),
         friend_whitelist: textList(whitelist),
         ps_link: ps.trim(),
-        chop: { enabled: chopOn, stock_account: chopStock.trim().replace(/^@/, ""), ps_link: chopPs.trim() },
+        chop: {
+          enabled: chopOn,
+          stock_account: chopStock.trim().replace(/^@/, ""),
+          ps_link: chopPs.trim(),
+          restock_accounts: textList(chopRestock),
+        },
         other_games: others.filter((g) => g.name.trim()),
         say_added: sayAdded,
         delivered_wait_min: Math.max(0, parseInt(waitMin) || 0),
@@ -707,6 +713,13 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
             <input className={input} value={chopPs} onChange={(e) => setChopPs(e.target.value)} placeholder="https://www.roblox.com/share?code=..." />
           </div>
         </div>
+        <div>
+          <span className={label}>Akun pengisi stok Chop (boleh trade masuk, satu per baris)</span>
+          <textarea className={input} rows={2} value={chopRestock} onChange={(e) => setChopRestock(e.target.value)} />
+          <span className="text-[11px] text-slate-500">
+            Permintaan trade dari akun ini diterima bot. Bot tidak memberi apa pun dan baru menekan siap setelah kamu selesai mengisi dan siap.
+          </span>
+        </div>
       </div>
 
       <div className={card}>
@@ -729,13 +742,15 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         <h3 className="font-bold flex items-center gap-2"><i className="fa-solid fa-gamepad text-slate-500"></i> Game lain (chat otomatis, kirim manual)</h3>
         <p className="text-xs text-slate-500 -mt-2">Order item game ini dikirimi instruksi otomatis; kirim item & tandai Sudah Dikirim tetap manual.</p>
         {others.map((g, i) => (
-          <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1.5fr_auto] gap-2">
-            {(["name", "stock", "ps_link"] as const).map((k) => (
+          <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_1.4fr_auto] gap-2">
+            {(["name", "stock", "restock", "ps_link"] as const).map((k) => (
               <input
                 key={k}
                 className={input}
-                placeholder={k === "name" ? "Nama game di Itemku" : k === "stock" ? "Akun stok" : "Link private server"}
-                value={g[k]}
+                placeholder={
+                  k === "name" ? "Nama game di Itemku" : k === "stock" ? "Akun stok" : k === "restock" ? "Akun pengisi stok (koma)" : "Link private server"
+                }
+                value={g[k] || ""}
                 onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))}
               />
             ))}
@@ -744,7 +759,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
             </button>
           </div>
         ))}
-        <button onClick={() => setOthers([...others, { name: "", stock: "", ps_link: "" }])} className="text-xs font-bold text-violet-600 dark:text-violet-400 flex items-center gap-1.5">
+        <button onClick={() => setOthers([...others, { name: "", stock: "", restock: "", ps_link: "" }])} className="text-xs font-bold text-violet-600 dark:text-violet-400 flex items-center gap-1.5">
           <i className="fa-solid fa-plus"></i> Tambah game
         </button>
       </div>
