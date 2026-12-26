@@ -43,6 +43,7 @@ type BotState = {
     choc?: number | null;
     pts?: number | null;
     fruits?: Record<string, number>;
+    last_zone?: { zone?: number; name?: string; fruit: string } | null;
     error?: string;
   };
   catalog?: { ok?: boolean; at?: number; new?: { name: string; at: number }[] };
@@ -554,6 +555,12 @@ function StockView({ st, now }: { st: BotState | null; now: number }) {
         ) : (
           <>
             <p className="text-xs text-slate-500 mt-1">Isi tas dibaca bot trade {ago(st.chop?.stock_at, now)}</p>
+            {st.chop?.last_zone && (
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 flex items-center gap-1.5">
+                <i className="fa-solid fa-flag-checkered text-emerald-500"></i>
+                Zona terakhir: {st.chop.last_zone.zone} {st.chop.last_zone.name} — buah <b>{st.chop.last_zone.fruit}</b>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
                 <p className="text-[11px] font-semibold text-slate-500">Chocolate</p>
@@ -736,9 +743,10 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         </div>
         <div>
           <span className={label}>Aturan judul produk → buah</span>
-          <textarea className={input} rows={2} value={chopRules} onChange={(e) => setChopRules(e.target.value)} placeholder="Buah Ujung; Last Zone = Gravity Papaya" />
+          <textarea className={input} rows={2} value={chopRules} onChange={(e) => setChopRules(e.target.value)} placeholder="Buah Ujung; Last Zone = zona terakhir" />
           <span className="text-[11px] text-slate-500">
             Untuk produk yang judulnya tidak menyebut nama buah. Satu aturan per baris: teks di judul = nama buah persis di tas. Beberapa teks dipisah titik koma.
+            Tulis &quot;zona terakhir&quot; sebagai nama buah supaya selalu mengikuti buah zona terakhir dari data game.
           </span>
         </div>
       </div>
