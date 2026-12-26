@@ -241,8 +241,9 @@ export default function MarketView() {
         <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
           <i className="fa-solid fa-clock-rotate-left text-violet-500"></i> Perubahan harga terbaru
         </h3>
+        <p className="text-xs text-slate-500 mt-0.5">Hanya item yang kita jual. Setiap perubahan dikirim juga sebagai notifikasi.</p>
         {data.changes.length === 0 ? (
-          <p className="text-sm text-slate-500 mt-3">Belum ada toko yang mengubah harga sejak mulai dipantau.</p>
+          <p className="text-sm text-slate-500 mt-3">Belum ada toko yang mengubah harga item yang kita jual sejak mulai dipantau.</p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
             {data.changes.slice(0, 40).map((c, i) => {

@@ -68,7 +68,7 @@ export async function POST(req: Request) {
       .in("product_id", ids);
     const prev = new Map((before || []).map((b) => [Number(b.product_id), b]));
     const history: Record<string, unknown>[] = [];
-    const drops: Row[] = [];
+    const moved: { r: Row; from: number }[] = [];
     const upserts = rows.map((r) => {
       const p = prev.get(r.product_id);
       const priceChanged = !!p && r.price !== null && p.price !== null && p.price !== r.price;
@@ -84,15 +84,17 @@ export async function POST(req: Request) {
           at: now,
         });
       }
-      if (priceChanged && r.price! < p!.price && !r.is_own && r.kind) drops.push(r);
+      if (priceChanged && !r.is_own && r.kind) {
+        moved.push({ r, from: p!.price });
+      }
       return { ...r, active: true, last_seen: now, updated_at: now, changed_at: priceChanged ? now : p?.changed_at ?? now };
     });
     const { error } = await supabaseAdmin.from("item_market").upsert(upserts, { onConflict: "product_id" });
     if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
     if (history.length) await supabaseAdmin.from("item_market_history").insert(history);
 
-    // pesaing turun harga sampai lebih murah dari produk kita (jenis yang sama)
-    if (drops.length) {
+    // pesaing mengubah harga item yang KITA jual → notifikasi (naik / turun), ditandai kalau jadi lebih murah dari kita
+    if (moved.length) {
       const { data: own } = await supabaseAdmin
         .from("item_market")
         .select("kind, fruit, unit_price")
@@ -105,19 +107,25 @@ export async function POST(req: Request) {
         const u = Number(o.unit_price);
         if (k && Number.isFinite(u) && (!ourBest.has(k) || u < ourBest.get(k)!)) ourBest.set(k, u);
       }
-      const under = drops.filter((d) => {
-        const ours = ourBest.get(kindKey(d.kind, d.fruit));
-        return ours !== undefined && d.unit_price !== null && d.unit_price < ours;
-      });
-      if (under.length) {
+      const ours = moved.filter((m) => ourBest.has(kindKey(m.r.kind, m.r.fruit)));
+      if (ours.length) {
         const unitOf = (k: string | null) => (k === "choc" ? "/100 Chocolate" : k === "pts" ? "/1.000 P Coin" : "/buah");
+        const cheaper = ours.filter((m) => m.r.unit_price !== null && m.r.unit_price < ourBest.get(kindKey(m.r.kind, m.r.fruit))!);
+        const lines = ours.slice(0, 6).map(({ r, from }) => {
+          const k = kindKey(r.kind, r.fruit);
+          const up = (r.price ?? 0) > from;
+          const mine = ourBest.get(k)!;
+          const flag = r.unit_price !== null && r.unit_price < mine ? " — LEBIH MURAH dari kita" : "";
+          return `${r.shop || "toko ?"} ${up ? "naik" : "turun"} ${rp(from)} → ${rp(r.price ?? 0)} (${r.name}); ${rp(r.unit_price ?? 0)}${unitOf(r.kind)}, kita ${rp(mine)}${flag}`;
+        });
         notify({
           to: "ellan",
-          title: under.length === 1 ? "Pesaing lebih murah dari kita" : `${under.length} pesaing lebih murah dari kita`,
-          body: under
-            .slice(0, 5)
-            .map((d) => `${d.shop || "toko ?"} — ${d.name}: ${rp(d.unit_price!)}${unitOf(d.kind)}`)
-            .join("\n"),
+          title: cheaper.length
+            ? `${cheaper.length} pesaing jadi lebih murah dari kita`
+            : ours.length === 1
+              ? "Harga pesaing berubah"
+              : `${ours.length} harga pesaing berubah`,
+          body: lines.join("\n"),
           url: "/admin/jual-item?tab=pasar",
           kind: "sistem",
           tag: "item-market",
