@@ -381,6 +381,7 @@ function OrderCard({
 }) {
   const [open, setOpen] = useState(false);
   const [un, setUn] = useState("");
+  const [editUn, setEditUn] = useState(false);
   const s = STATUS[o.status] || { label: o.status, cls: STATUS.manual.cls, icon: "fa-circle" };
   const live = !["delivered", "closed", "released"].includes(o.status);
   const btn =
@@ -407,6 +408,20 @@ function OrderCard({
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700 dark:text-slate-300">
             <span className="flex items-center gap-1.5">
               <i className="fa-solid fa-user text-slate-400 text-xs"></i>
+              {live && o.status !== "need_username" && (
+                <button
+                  onClick={() => {
+                    setEditUn(!editUn);
+                    setUn(o.buyer || "");
+                  }}
+                  disabled={busy}
+                  className="order-last text-slate-400 hover:text-violet-500 disabled:opacity-50"
+                  title="Ganti username Roblox"
+                  aria-label="Ganti username Roblox"
+                >
+                  <i className="fa-solid fa-pen text-[11px]"></i>
+                </button>
+              )}
               {o.buyer ? (
                 <>
                   <span className="font-mono">@{o.buyer}</span>
@@ -443,7 +458,7 @@ function OrderCard({
 
         {live && (
           <div className="flex flex-wrap lg:flex-col lg:items-stretch gap-2 lg:w-56 shrink-0">
-            {o.status === "need_username" && (
+            {(o.status === "need_username" || editUn) && (
               <div className="flex gap-1.5 w-full">
                 <input
                   value={un}
@@ -453,7 +468,10 @@ function OrderCard({
                 />
                 <button
                   disabled={busy || !un.trim()}
-                  onClick={() => onAction(o, "set_username", { username: un.trim() })}
+                  onClick={() => {
+                    onAction(o, "set_username", { username: un.trim() });
+                    setEditUn(false);
+                  }}
                   className={`${btn} bg-violet-600 text-white border-violet-600 hover:bg-violet-500`}
                   title="Ganti username"
                 >
