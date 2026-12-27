@@ -75,6 +75,7 @@ type Config = {
   auto_unfriend?: boolean;
   unfriend_after_min?: number;
   auto_rejoin?: boolean;
+  first_msg_delay_sec?: number;
   low_stock?: number;
   messages?: Record<string, string>;
   [k: string]: unknown;
@@ -684,6 +685,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
   const [unfriendMin, setUnfriendMin] = useState(String(c.unfriend_after_min ?? 0));
   const [low, setLow] = useState(String(c.low_stock ?? 2));
   const [rejoin, setRejoin] = useState(c.auto_rejoin !== false);
+  const [firstDelay, setFirstDelay] = useState(String(c.first_msg_delay_sec ?? 0));
   const [msgs, setMsgs] = useState<Record<string, string>>(c.messages || {});
   const [saving, setSaving] = useState(false);
 
@@ -717,6 +719,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         unfriend_after_min: Math.max(0, parseInt(unfriendMin) || 0),
         low_stock: Math.max(0, parseInt(low) || 0),
         auto_rejoin: rejoin,
+        first_msg_delay_sec: Math.min(3600, Math.max(0, parseInt(firstDelay) || 0)),
         messages: msgs,
       };
       const r = await fetch("/api/jual-item", {
@@ -756,6 +759,14 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
             <span className={label}>Tahan pesan &quot;item terkirim&quot; (menit)</span>
             <input className={input} inputMode="numeric" value={waitMin} onChange={(e) => setWaitMin(e.target.value)} />
             <span className="text-[11px] text-slate-500">Selama order lain pembeli itu masih jalan, supaya pesannya cuma sekali.</span>
+          </div>
+          <div>
+            <span className={label}>Jeda pesan pertama (detik)</span>
+            <input className={input} inputMode="numeric" value={firstDelay} onChange={(e) => setFirstDelay(e.target.value)} />
+            <span className="text-[11px] text-slate-500">
+              Instruksi, pesanan tambahan, dan minta username ditahan sejak order masuk. Order tetap langsung diproses; kalau item
+              sudah terkirim duluan, pesan ini tidak dikirim. 0 = langsung.
+            </span>
           </div>
           <div>
             <span className={label}>Batas stok menipis</span>
