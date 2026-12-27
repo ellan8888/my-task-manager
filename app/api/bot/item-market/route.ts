@@ -118,27 +118,39 @@ export async function POST(req: Request) {
       }
       const ours = moved.filter((m) => ourBest.has(kindKey(m.r.kind, m.r.fruit)));
       if (ours.length) {
+        // satu notifikasi per perubahan (tag unik → tidak saling menimpa / digabung di Windows)
         const unitOf = (k: string | null) => (k === "choc" ? "/100 Chocolate" : k === "pts" ? "/1.000 P Coin" : "/buah");
-        const cheaper = ours.filter((m) => m.r.unit_price !== null && m.r.unit_price < ourBest.get(kindKey(m.r.kind, m.r.fruit))!);
-        const lines = ours.slice(0, 6).map(({ r, from }) => {
-          const k = kindKey(r.kind, r.fruit);
-          const up = (r.price ?? 0) > from;
-          const mine = ourBest.get(k)!;
-          const flag = r.unit_price !== null && r.unit_price < mine ? " — LEBIH MURAH dari kita" : "";
-          return `${r.shop || "toko ?"} ${up ? "naik" : "turun"} ${rp(from)} → ${rp(r.price ?? 0)} (${r.name}); ${rp(r.unit_price ?? 0)}${unitOf(r.kind)}, kita ${rp(mine)}${flag}`;
-        });
-        await notify({
-          to: "ellan",
-          title: cheaper.length
-            ? `${cheaper.length} pesaing jadi lebih murah dari kita`
-            : ours.length === 1
-              ? "Harga pesaing berubah"
-              : `${ours.length} harga pesaing berubah`,
-          body: lines.join("\n"),
-          url: "/jual-item?tab=pasar",
-          kind: "pasar_item",
-          tag: "item-market",
-        }).catch(() => {});
+        const labelOf = (r: Row) =>
+          r.kind === "choc" ? "Chocolate" : r.kind === "pts" ? "P Coin" : r.kind === "mut" ? `Mutasi ${r.fruit}` : r.fruit || r.name || "item";
+        const MAX = 10;
+        const stamp = Date.now();
+        await Promise.all(
+          ours.slice(0, MAX).map(({ r, from }, i) => {
+            const up = (r.price ?? 0) > from;
+            const mine = ourBest.get(kindKey(r.kind, r.fruit))!;
+            const cheaper = r.unit_price !== null && r.unit_price < mine;
+            return notify({
+              to: "ellan",
+              title: `${r.shop || "Toko ?"} ${up ? "naik" : "turun"} · ${labelOf(r)}`,
+              body:
+                `${rp(from)} → ${rp(r.price ?? 0)}` +
+                (cheaper ? ` · lebih murah dari kita (${rp(r.unit_price!)} vs ${rp(mine)}${unitOf(r.kind)})` : ""),
+              url: "/jual-item?tab=pasar",
+              kind: "pasar_item",
+              tag: `item-market-${r.product_id}-${stamp}-${i}`,
+            }).catch(() => {});
+          }),
+        );
+        if (ours.length > MAX) {
+          await notify({
+            to: "ellan",
+            title: `${ours.length - MAX} perubahan harga lainnya`,
+            body: "Lihat tab Pasar",
+            url: "/jual-item?tab=pasar",
+            kind: "pasar_item",
+            tag: `item-market-more-${stamp}`,
+          }).catch(() => {});
+        }
       }
     }
   }
