@@ -118,7 +118,7 @@ export async function POST(req: Request) {
           const flag = r.unit_price !== null && r.unit_price < mine ? " — LEBIH MURAH dari kita" : "";
           return `${r.shop || "toko ?"} ${up ? "naik" : "turun"} ${rp(from)} → ${rp(r.price ?? 0)} (${r.name}); ${rp(r.unit_price ?? 0)}${unitOf(r.kind)}, kita ${rp(mine)}${flag}`;
         });
-        notify({
+        await notify({
           to: "ellan",
           title: cheaper.length
             ? `${cheaper.length} pesaing jadi lebih murah dari kita`

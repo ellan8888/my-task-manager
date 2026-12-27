@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     const fresh = rows.filter((r) => r.status && ALERT[r.status] && prev.get(r.id as string) !== r.status && !r.test);
     if (fresh.length) {
       const lines = fresh.map((r) => `${r.id} · ${r.items_text || r.title} — ${ALERT[r.status as string]}`);
-      notify({
+      await notify({
         to: "ellan",
         title: fresh.length === 1 ? "Jual Item perlu dicek" : `${fresh.length} order Jual Item perlu dicek`,
         body: lines.slice(0, 5).join("\n"),
