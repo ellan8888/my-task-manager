@@ -30,6 +30,8 @@ type Row = {
   price: number | null;
   unit_price: number | null;
   sold: number | null;
+  stock?: number | null;
+  stock_at?: string | null;
 };
 
 export async function POST(req: Request) {
@@ -56,6 +58,8 @@ export async function POST(req: Request) {
         price: int(l.price),
         unit_price: num(l.unit_price),
         sold: int(l.sold),
+        stock: int(l.stock),
+        stock_at: typeof l.stock_at === "string" && !Number.isNaN(Date.parse(l.stock_at)) ? l.stock_at : null,
       };
     })
     .filter((r: { product_id: number | null }) => r.product_id) as Row[];
@@ -86,6 +90,11 @@ export async function POST(req: Request) {
       }
       if (priceChanged && !r.is_own && r.kind) {
         moved.push({ r, from: p!.price });
+      }
+      // stok hanya ditulis kalau baris ini membawanya (pembacaan kategori tidak menghapus stok yang sudah ada)
+      if (r.stock === null || r.stock === undefined || !r.stock_at) {
+        delete r.stock;
+        delete r.stock_at;
       }
       return { ...r, active: true, last_seen: now, updated_at: now, changed_at: priceChanged ? now : p?.changed_at ?? now };
     });
@@ -142,6 +151,7 @@ export async function POST(req: Request) {
         .update({ active: false, updated_at: now })
         .eq("game", game)
         .eq("active", true)
+        .eq("is_own", false) // produk kita yang stoknya habis hilang dari kategori, tapi tetap ditampilkan ("habis")
         .not("product_id", "in", `(${seen.join(",")})`);
     }
   }

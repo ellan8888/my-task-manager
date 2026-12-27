@@ -19,6 +19,8 @@ type Listing = {
   unit_price: number | null;
   sold: number | null;
   sold_24h: number | null;
+  stock: number | null;
+  stock_at: string | null;
   tracked_since: string;
   last_change: { from: number | null; to: number | null; at: string } | null;
 };
@@ -176,6 +178,14 @@ export default function MarketView() {
                       {g.rank === 1 ? "termurah" : `urutan ${g.rank} dari ${g.total}`}
                       {diff !== null && diff > 0 ? ` · +${rp(diff)} dari termurah` : ""}
                     </p>
+                    {g.ours.some((o) => o.stock !== null && o.stock !== undefined) ? (
+                      <p className="text-[11px] text-slate-500">
+                        stok{" "}
+                        <b className={g.ours.reduce((a, o) => a + (o.stock ?? 0), 0) === 0 ? "text-rose-600 dark:text-rose-400" : ""}>
+                          {g.ours.reduce((a, o) => a + (o.stock ?? 0), 0).toLocaleString("id-ID")}
+                        </b>
+                      </p>
+                    ) : null}
                   </div>
                 ) : (
                   <span className="text-[11px] font-semibold text-slate-400">tidak kita jual</span>
@@ -196,6 +206,7 @@ export default function MarketView() {
                       <th className="font-semibold py-1.5 pr-2 text-right">Harga produk</th>
                       <th className="font-semibold py-1.5 pr-2 text-right">Per satuan</th>
                       <th className="font-semibold py-1.5 pr-2 text-right">Terjual</th>
+                      <th className="font-semibold py-1.5 pr-2 text-right">Stok</th>
                       <th className="font-semibold py-1.5 text-right">Perubahan</th>
                     </tr>
                   </thead>
@@ -220,6 +231,18 @@ export default function MarketView() {
                           <td className="py-2 pr-2 text-right tabular-nums">
                             {r.sold?.toLocaleString("id-ID")}
                             {r.sold_24h ? <span className="block text-[11px] text-emerald-600 dark:text-emerald-400">+{r.sold_24h} / 24 jam</span> : null}
+                          </td>
+                          <td
+                            className="py-2 pr-2 text-right tabular-nums"
+                            title={r.stock_at ? `dibaca ${when(r.stock_at, now)}` : "belum dibaca"}
+                          >
+                            {r.stock === null || r.stock === undefined ? (
+                              <span className="text-slate-400">–</span>
+                            ) : r.stock === 0 ? (
+                              <span className="font-bold text-rose-600 dark:text-rose-400">habis</span>
+                            ) : (
+                              <span className={r.stock <= 5 ? "font-bold text-amber-600 dark:text-amber-400" : ""}>{r.stock.toLocaleString("id-ID")}</span>
+                            )}
                           </td>
                           <td className="py-2 text-right text-[11px] whitespace-nowrap">
                             {ch ? (

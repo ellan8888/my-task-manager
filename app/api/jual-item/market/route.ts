@@ -19,7 +19,7 @@ export async function GET(req: Request) {
 
   const { data: rows, error } = await supabaseAdmin
     .from("item_market")
-    .select("product_id, name, url, shop, is_own, kind, fruit, unit_qty, price, unit_price, sold, first_seen, last_seen, changed_at")
+    .select("product_id, name, url, shop, is_own, kind, fruit, unit_qty, price, unit_price, sold, stock, stock_at, first_seen, last_seen, changed_at")
     .eq("game", game)
     .eq("active", true)
     .or("sold.gt.0,is_own.eq.true")
