@@ -70,7 +70,8 @@ export async function GET(req: Request) {
 
   const names = new Map((rows || []).map((r) => [Number(r.product_id), r]));
   // perubahan harga hanya untuk jenis item yang KITA jual
-  const keyOf = (r: { kind: string | null; fruit: string | null }) => (r.kind === "fruit" ? `fruit:${r.fruit}` : r.kind || "");
+  const keyOf = (r: { kind: string | null; fruit: string | null }) =>
+    r.kind === "fruit" || r.kind === "mut" ? `${r.kind}:${r.fruit}` : r.kind || "";
   const ourKinds = new Set((rows || []).filter((r) => r.is_own && r.kind).map((r) => keyOf(r)));
   const changes = hist
     .filter((h) => h.prev_price !== null && h.price !== null && h.price !== h.prev_price)

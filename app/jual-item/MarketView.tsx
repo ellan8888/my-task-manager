@@ -12,7 +12,7 @@ type Listing = {
   url: string | null;
   shop: string | null;
   is_own: boolean;
-  kind: "choc" | "pts" | "fruit" | null;
+  kind: "choc" | "pts" | "fruit" | "mut" | null;
   fruit: string | null;
   unit_qty: number | null;
   price: number | null;
@@ -37,11 +37,22 @@ type Change = {
 
 const rp = (n: number | null | undefined) =>
   n === null || n === undefined ? "-" : "Rp" + (Math.round(n * 100) / 100).toLocaleString("id-ID", { maximumFractionDigits: 2 });
-const keyOf = (l: { kind: string | null; fruit: string | null }) => (l.kind === "fruit" ? `fruit:${l.fruit}` : l.kind || "lain");
+const keyOf = (l: { kind: string | null; fruit: string | null }) =>
+  l.kind === "fruit" || l.kind === "mut" ? `${l.kind}:${l.fruit}` : l.kind || "lain";
 const labelOf = (k: string) =>
-  k === "choc" ? "Chocolate" : k === "pts" ? "P Coin" : k.startsWith("fruit:") ? k.slice(6) : "Barang lain";
-const unitOf = (k: string) => (k === "choc" ? "per 100 Chocolate" : k === "pts" ? "per 1.000 P Coin" : k.startsWith("fruit:") ? "per buah" : "per produk");
-const iconOf = (k: string) => (k === "choc" ? "fa-cookie" : k === "pts" ? "fa-coins" : k.startsWith("fruit:") ? "fa-apple-whole" : "fa-box");
+  k === "choc"
+    ? "Chocolate"
+    : k === "pts"
+      ? "P Coin"
+      : k.startsWith("fruit:")
+        ? k.slice(6)
+        : k.startsWith("mut:")
+          ? `Mutasi ${k.slice(4)}`
+          : "Barang lain";
+const unitOf = (k: string) =>
+  k === "choc" ? "per 100 Chocolate" : k === "pts" ? "per 1.000 P Coin" : k.startsWith("fruit:") || k.startsWith("mut:") ? "per buah" : "per produk";
+const iconOf = (k: string) =>
+  k === "choc" ? "fa-cookie" : k === "pts" ? "fa-coins" : k.startsWith("fruit:") ? "fa-apple-whole" : k.startsWith("mut:") ? "fa-wand-magic-sparkles" : "fa-box";
 const when = (iso: string, now: number) => {
   const d = Math.max(0, (now - Date.parse(iso)) / 1000);
   if (d < 3600) return `${Math.max(1, Math.round(d / 60))} mnt lalu`;
@@ -202,8 +213,8 @@ export default function MarketView() {
                           </td>
                           <td className="py-2 pr-2 text-right tabular-nums">
                             {rp(r.price)}
-                            {r.unit_qty && r.kind !== "fruit" ? <span className="block text-[11px] text-slate-500">{r.unit_qty.toLocaleString("id-ID")}</span> : null}
-                            {r.unit_qty && r.kind === "fruit" && r.unit_qty > 1 ? <span className="block text-[11px] text-slate-500">{r.unit_qty} buah</span> : null}
+                            {r.unit_qty && r.kind !== "fruit" && r.kind !== "mut" ? <span className="block text-[11px] text-slate-500">{r.unit_qty.toLocaleString("id-ID")}</span> : null}
+                            {r.unit_qty && (r.kind === "fruit" || r.kind === "mut") && r.unit_qty > 1 ? <span className="block text-[11px] text-slate-500">{r.unit_qty} buah</span> : null}
                           </td>
                           <td className="py-2 pr-2 text-right font-bold tabular-nums">{rp(r.unit_price)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">

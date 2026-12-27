@@ -14,8 +14,8 @@ export const dynamic = "force-dynamic";
 const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const KINDS = ["choc", "pts", "fruit"];
-const kindKey = (kind: string | null, fruit: string | null) => (kind === "fruit" ? `fruit:${fruit}` : kind || "");
+const KINDS = ["choc", "pts", "fruit", "mut"];
+const kindKey = (kind: string | null, fruit: string | null) => (kind === "fruit" || kind === "mut" ? `${kind}:${fruit}` : kind || "");
 const rp = (n: number) => "Rp" + Math.round(n).toLocaleString("id-ID");
 type Row = {
   product_id: number;
