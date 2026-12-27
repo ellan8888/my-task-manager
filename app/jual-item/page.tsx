@@ -74,6 +74,7 @@ type Config = {
   auto_accept_friend?: boolean;
   auto_unfriend?: boolean;
   unfriend_after_min?: number;
+  auto_rejoin?: boolean;
   low_stock?: number;
   messages?: Record<string, string>;
   [k: string]: unknown;
@@ -682,6 +683,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
   const [unfriend, setUnfriend] = useState(c.auto_unfriend !== false);
   const [unfriendMin, setUnfriendMin] = useState(String(c.unfriend_after_min ?? 0));
   const [low, setLow] = useState(String(c.low_stock ?? 2));
+  const [rejoin, setRejoin] = useState(c.auto_rejoin !== false);
   const [msgs, setMsgs] = useState<Record<string, string>>(c.messages || {});
   const [saving, setSaving] = useState(false);
 
@@ -714,6 +716,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         auto_unfriend: unfriend,
         unfriend_after_min: Math.max(0, parseInt(unfriendMin) || 0),
         low_stock: Math.max(0, parseInt(low) || 0),
+        auto_rejoin: rejoin,
         messages: msgs,
       };
       const r = await fetch("/api/jual-item", {
@@ -742,6 +745,12 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         <h3 className="font-bold flex items-center gap-2"><i className="fa-solid fa-power-off text-violet-500"></i> Umum</h3>
         <Toggle on={enabled} set={setEnabled} text="Proses order item otomatis" hint="Mati = order item baru tidak diambil bot (diproses manual di Itemku)." />
         <Toggle on={sayAdded} set={setSayAdded} text="Kabari pesanan tambahan" hint="Order ke-2 dst. dari pembeli yang sama dikirim dalam satu trade, pembeli diberi tahu sekali." />
+        <Toggle
+          on={rejoin}
+          set={setRejoin}
+          text="Rejoin otomatis akun stok"
+          hint="Semua game. Bot trade tidak jalan atau isi tas tidak terbaca lebih dari 2 menit → client akun stok ditutup dan dijalankan ulang lewat RoALT (maks. 3x per jam). Mati = hanya peringatan."
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <span className={label}>Tahan pesan &quot;item terkirim&quot; (menit)</span>
