@@ -76,6 +76,7 @@ type Config = {
   unfriend_after_min?: number;
   auto_rejoin?: boolean;
   first_msg_delay_sec?: number;
+  proof_photo?: boolean;
   low_stock?: number;
   messages?: Record<string, string>;
   [k: string]: unknown;
@@ -686,6 +687,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
   const [low, setLow] = useState(String(c.low_stock ?? 2));
   const [rejoin, setRejoin] = useState(c.auto_rejoin !== false);
   const [firstDelay, setFirstDelay] = useState(String(c.first_msg_delay_sec ?? 0));
+  const [photo, setPhoto] = useState(c.proof_photo !== false);
   const [msgs, setMsgs] = useState<Record<string, string>>(c.messages || {});
   const [saving, setSaving] = useState(false);
 
@@ -719,6 +721,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         unfriend_after_min: Math.max(0, parseInt(unfriendMin) || 0),
         low_stock: Math.max(0, parseInt(low) || 0),
         auto_rejoin: rejoin,
+        proof_photo: photo,
         first_msg_delay_sec: Math.min(3600, Math.max(0, parseInt(firstDelay) || 0)),
         messages: msgs,
       };
@@ -748,6 +751,12 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         <h3 className="font-bold flex items-center gap-2"><i className="fa-solid fa-power-off text-violet-500"></i> Umum</h3>
         <Toggle on={enabled} set={setEnabled} text="Proses order item otomatis" hint="Mati = order item baru tidak diambil bot (diproses manual di Itemku)." />
         <Toggle on={sayAdded} set={setSayAdded} text="Kabari pesanan tambahan" hint="Order ke-2 dst. dari pembeli yang sama dikirim dalam satu trade, pembeli diberi tahu sekali." />
+        <Toggle
+          on={photo}
+          set={setPhoto}
+          text="Foto bukti trade (Chop a Tree)"
+          hint="Jendela akun stok dipotret saat hitung mundur, fotonya dikirim ke pembeli setelah pesan item terkirim. Disimpan 7 hari."
+        />
         <Toggle
           on={rejoin}
           set={setRejoin}
