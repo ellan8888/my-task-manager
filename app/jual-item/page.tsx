@@ -54,6 +54,7 @@ type BotState = {
   friends?: { error?: string; via?: string; count?: number; pending?: number; chop_count?: number; chop_pending?: number };
   rejoins?: { stock: string; why: string; ok: boolean; msg: string; t: number }[];
   auto_reply?: ARState;
+  executor?: { name?: string; workspace?: string; auto?: boolean; installed?: string[]; error?: string };
 };
 type Command = { id: number; order_id: string; action: string; status: string; result: string | null; created_at: string };
 type OtherGame = { name: string; stock: string; restock?: string; ps_link: string };
@@ -79,6 +80,7 @@ type Config = {
   auto_rejoin?: boolean;
   first_msg_delay_sec?: number;
   proof_photo?: boolean;
+  executor?: string;
   low_stock?: number;
   messages?: Record<string, string>;
   [k: string]: unknown;
@@ -689,6 +691,7 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
   const [low, setLow] = useState(String(c.low_stock ?? 2));
   const [rejoin, setRejoin] = useState(c.auto_rejoin !== false);
   const [firstDelay, setFirstDelay] = useState(String(c.first_msg_delay_sec ?? 0));
+  const [executor, setExecutor] = useState<string>(typeof c.executor === "string" ? c.executor : "");
   const [photo, setPhoto] = useState(c.proof_photo !== false);
   const [msgs, setMsgs] = useState<Record<string, string>>(c.messages || {});
   const [ar, setAr] = useState<ARConfig>(() => initialAR(c.auto_reply, botState?.auto_reply));
@@ -726,6 +729,7 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
         auto_rejoin: rejoin,
         proof_photo: photo,
         first_msg_delay_sec: Math.min(3600, Math.max(0, parseInt(firstDelay) || 0)),
+        executor,
         messages: msgs,
         auto_reply: { ...ar, rules: ar.rules.filter((x) => x.match.trim() && x.reply.trim()) },
       };
@@ -761,6 +765,24 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
           text="Foto bukti trade (Chop a Tree)"
           hint="Jendela akun stok dipotret saat hitung mundur, fotonya dikirim ke pembeli setelah pesan item terkirim. Disimpan 7 hari."
         />
+        <div>
+          <span className={label}>Executor akun stok</span>
+          <select className={input} value={executor} onChange={(e) => setExecutor(e.target.value)}>
+            <option value="">Otomatis (executor yang terakhir dipakai)</option>
+            {Array.from(new Set([...(botState?.executor?.installed || []), "Potassium", "Madium"])).map((n) => (
+              <option key={n} value={n}>
+                {n}
+                {botState?.executor?.installed && !botState.executor.installed.includes(n) ? " (tidak terpasang)" : ""}
+              </option>
+            ))}
+          </select>
+          <span className="text-[11px] text-slate-500">
+            {botState?.executor?.name
+              ? `Sekarang: ${botState.executor.name}${botState.executor.auto ? " (otomatis)" : ""} — ${botState.executor.workspace}. `
+              : ""}
+            Ganti → script trade & autoexec dipasang di executor itu. Nyalakan Auto Execute di executor-nya, lalu jalankan ulang akun stok.
+          </span>
+        </div>
         <Toggle
           on={rejoin}
           set={setRejoin}
