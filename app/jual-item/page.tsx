@@ -55,6 +55,7 @@ type BotState = {
   rejoins?: { stock: string; why: string; ok: boolean; msg: string; t: number }[];
   auto_reply?: ARState;
   executor?: { name?: string; workspace?: string; auto?: boolean; installed?: string[]; error?: string };
+  kicks?: { t: number; name: string; display?: string; why?: string; stock?: string; unblocked?: boolean }[];
 };
 type Command = { id: number; order_id: string; action: string; status: string; result: string | null; created_at: string };
 type OtherGame = { name: string; stock: string; restock?: string; ps_link: string };
@@ -81,6 +82,10 @@ type Config = {
   first_msg_delay_sec?: number;
   proof_photo?: boolean;
   executor?: string;
+  auto_kick?: boolean;
+  kick_requests?: number;
+  kick_stay_min?: number;
+  kick_safe?: string[];
   low_stock?: number;
   messages?: Record<string, string>;
   [k: string]: unknown;
@@ -692,6 +697,10 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
   const [rejoin, setRejoin] = useState(c.auto_rejoin !== false);
   const [firstDelay, setFirstDelay] = useState(String(c.first_msg_delay_sec ?? 0));
   const [executor, setExecutor] = useState<string>(typeof c.executor === "string" ? c.executor : "");
+  const [autoKick, setAutoKick] = useState(c.auto_kick === true);
+  const [kickReq, setKickReq] = useState(String(c.kick_requests ?? 3));
+  const [kickStay, setKickStay] = useState(String(c.kick_stay_min ?? 10));
+  const [kickSafe, setKickSafe] = useState((c.kick_safe || []).join("\n"));
   const [photo, setPhoto] = useState(c.proof_photo !== false);
   const [msgs, setMsgs] = useState<Record<string, string>>(c.messages || {});
   const [ar, setAr] = useState<ARConfig>(() => initialAR(c.auto_reply, botState?.auto_reply));
@@ -730,6 +739,10 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
         proof_photo: photo,
         first_msg_delay_sec: Math.min(3600, Math.max(0, parseInt(firstDelay) || 0)),
         executor,
+        auto_kick: autoKick,
+        kick_requests: Math.max(0, parseInt(kickReq) || 0),
+        kick_stay_min: Math.max(0, parseInt(kickStay) || 0),
+        kick_safe: kickSafe.split(/\n|,/).map((x) => x.trim().replace(/^@/, "")).filter(Boolean),
         messages: msgs,
         auto_reply: { ...ar, rules: ar.rules.filter((x) => x.match.trim() && x.reply.trim()) },
       };
@@ -789,6 +802,39 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
           text="Rejoin otomatis akun stok"
           hint="Semua game. Bot trade tidak jalan atau isi tas tidak terbaca lebih dari 2 menit → client akun stok ditutup dan dijalankan ulang lewat RoALT (maks. 3x per jam). Mati = hanya peringatan."
         />
+        <Toggle
+          on={autoKick}
+          set={setAutoKick}
+          text="Keluarkan pengganggu dari server"
+          hint="APL & Chop. Pemain yang bukan pembeli di antrean dikeluarkan dari private server akun stok: diblock lalu langsung di-unblock lewat RoALT. Akun stok pertama harus pemilik private server. Pembeli, akun stok, akun restock, dan daftar aman tidak pernah dikeluarkan."
+        />
+        {autoKick && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <span className={label}>Setelah permintaan trade sebanyak</span>
+              <input className={input} inputMode="numeric" value={kickReq} onChange={(e) => setKickReq(e.target.value)} />
+              <span className="text-[11px] text-slate-500">Dalam 10 menit. 0 = tidak.</span>
+            </div>
+            <div>
+              <span className={label}>Atau berada di server (menit)</span>
+              <input className={input} inputMode="numeric" value={kickStay} onChange={(e) => setKickStay(e.target.value)} />
+              <span className="text-[11px] text-slate-500">0 = tidak.</span>
+            </div>
+            <div>
+              <span className={label}>Tidak pernah dikeluarkan</span>
+              <textarea className={input} rows={2} value={kickSafe} onChange={(e) => setKickSafe(e.target.value)} placeholder="satu nama per baris" />
+            </div>
+            {!!botState?.kicks?.length && (
+              <div className="sm:col-span-3 text-xs text-slate-500">
+                Terakhir dikeluarkan:{" "}
+                {botState.kicks
+                  .slice(0, 5)
+                  .map((k) => `${k.display || k.name} (${new Date(k.t * 1000).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} — ${k.why || ""})`)
+                  .join(" · ")}
+              </div>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <span className={label}>Tahan pesan &quot;item terkirim&quot; (menit)</span>
