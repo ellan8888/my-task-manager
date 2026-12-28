@@ -789,7 +789,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         <h3 className="font-bold flex items-center gap-2"><i className="fa-solid fa-dragon text-violet-500"></i> Anime Pixel Legends</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <span className={label}>Akun stok (satu per baris, yang pertama dipakai)</span>
+            <span className={label}>Akun stok (satu per baris — lebih dari satu = melayani bersamaan di server yang sama)</span>
             <textarea className={input} rows={2} value={stock} onChange={(e) => setStock(e.target.value)} />
           </div>
           <div>
@@ -808,7 +808,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         <Toggle on={chopOn} set={setChopOn} text="Trade otomatis Chop a Tree" hint="Chocolate, P Coin, dan buah dikirim bot trade di akun stok Chop." />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <span className={label}>Akun stok Chop</span>
+            <span className={label}>Akun stok Chop (beberapa akun: pisahkan dengan koma)</span>
             <input className={input} value={chopStock} onChange={(e) => setChopStock(e.target.value)} />
           </div>
           <div>
