@@ -10,6 +10,7 @@ import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { EmptyState, FilterPill, PillTabs, SearchInput, StatCard } from "@/app/components/ui";
 import MarketView from "./MarketView";
+import AutoReplyCard, { initialAR, type ARConfig, type ARState } from "./AutoReplyCard";
 
 type Ev = { t?: number; kind?: string; msg?: string };
 type ItemOrder = {
@@ -52,6 +53,7 @@ type BotState = {
   counts?: Record<string, number>;
   friends?: { error?: string; via?: string; count?: number; pending?: number; chop_count?: number; chop_pending?: number };
   rejoins?: { stock: string; why: string; ok: boolean; msg: string; t: number }[];
+  auto_reply?: ARState;
 };
 type Command = { id: number; order_id: string; action: string; status: string; result: string | null; created_at: string };
 type OtherGame = { name: string; stock: string; restock?: string; ps_link: string };
@@ -339,7 +341,7 @@ export default function JualItemPage() {
 
         {tab === "settings" &&
           (data?.settings ? (
-            <SettingsForm key={data.settings.version} settings={data.settings} onSaved={load} />
+            <SettingsForm key={data.settings.version} settings={data.settings} botState={data.state} onSaved={load} />
           ) : (
             <EmptyState icon="fa-solid fa-plug" title="Pengaturan belum ada" desc="Pengaturan muncul setelah bot jual item melapor pertama kali." color="amber" />
           ))}
@@ -665,7 +667,7 @@ function Toggle({ on, set, text, hint }: { on: boolean; set: (v: boolean) => voi
   );
 }
 
-function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["settings"]>; onSaved: () => void }) {
+function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<Data["settings"]>; botState: BotState | null; onSaved: () => void }) {
   const toast = useToast();
   const c = settings.config || {};
   const [enabled, setEnabled] = useState(c.enabled !== false);
@@ -689,6 +691,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
   const [firstDelay, setFirstDelay] = useState(String(c.first_msg_delay_sec ?? 0));
   const [photo, setPhoto] = useState(c.proof_photo !== false);
   const [msgs, setMsgs] = useState<Record<string, string>>(c.messages || {});
+  const [ar, setAr] = useState<ARConfig>(() => initialAR(c.auto_reply, botState?.auto_reply));
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -724,6 +727,7 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
         proof_photo: photo,
         first_msg_delay_sec: Math.min(3600, Math.max(0, parseInt(firstDelay) || 0)),
         messages: msgs,
+        auto_reply: { ...ar, rules: ar.rules.filter((x) => x.match.trim() && x.reply.trim()) },
       };
       const r = await fetch("/api/jual-item", {
         method: "POST",
@@ -889,6 +893,8 @@ function SettingsForm({ settings, onSaved }: { settings: NonNullable<Data["setti
             </div>
           ))}
       </div>
+
+      <AutoReplyCard value={ar} set={setAr} state={botState?.auto_reply} card={card} input={input} label={label} Toggle={Toggle} />
 
       <div className="flex items-center justify-between gap-3 sticky bottom-0 bg-slate-100/90 dark:bg-slate-950/90 backdrop-blur py-3">
         <p className="text-xs text-slate-500">
