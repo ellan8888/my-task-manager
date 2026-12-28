@@ -806,7 +806,7 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
           on={autoKick}
           set={setAutoKick}
           text="Keluarkan pengganggu dari server"
-          hint="APL & Chop. Pemain yang bukan pembeli di antrean dikeluarkan dari private server akun stok: diblock lalu langsung di-unblock lewat RoALT. Akun stok pertama harus pemilik private server. Pembeli, akun stok, akun restock, dan daftar aman tidak pernah dikeluarkan."
+          hint="APL & Chop. Pemain yang bukan pembeli di antrean dikeluarkan dari private server akun stok: diblock lewat jendela block Roblox di dalam game lalu langsung di-unblock. Akun stok pertama harus pemilik private server. Pembeli, akun stok, akun restock, dan daftar aman tidak pernah dikeluarkan."
         />
         {autoKick && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
