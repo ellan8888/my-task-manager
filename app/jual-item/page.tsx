@@ -86,6 +86,8 @@ type Config = {
   kick_requests?: number;
   kick_stay_min?: number;
   kick_safe?: string[];
+  resend_instructions?: boolean;
+  resend_first_min?: number;
   low_stock?: number;
   messages?: Record<string, string>;
   [k: string]: unknown;
@@ -698,6 +700,8 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
   const [firstDelay, setFirstDelay] = useState(String(c.first_msg_delay_sec ?? 0));
   const [executor, setExecutor] = useState<string>(typeof c.executor === "string" ? c.executor : "");
   const [autoKick, setAutoKick] = useState(c.auto_kick === true);
+  const [resend, setResend] = useState(c.resend_instructions === true);
+  const [resendMin, setResendMin] = useState(String(c.resend_first_min ?? 10));
   const [kickReq, setKickReq] = useState(String(c.kick_requests ?? 3));
   const [kickStay, setKickStay] = useState(String(c.kick_stay_min ?? 10));
   const [kickSafe, setKickSafe] = useState((c.kick_safe || []).join("\n"));
@@ -740,6 +744,8 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
         first_msg_delay_sec: Math.min(3600, Math.max(0, parseInt(firstDelay) || 0)),
         executor,
         auto_kick: autoKick,
+        resend_instructions: resend,
+        resend_first_min: Math.max(1, parseInt(resendMin) || 10),
         kick_requests: Math.max(0, parseInt(kickReq) || 0),
         kick_stay_min: Math.max(0, parseInt(kickStay) || 0),
         kick_safe: kickSafe.split(/\n|,/).map((x) => x.trim().replace(/^@/, "")).filter(Boolean),
@@ -855,6 +861,26 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
             <span className="text-[11px] text-slate-500">0 = tidak diperingatkan.</span>
           </div>
         </div>
+        <Toggle
+          on={resend}
+          set={setResend}
+          text="Kirim ulang instruksi bila pembeli belum masuk server"
+          hint="APL & Chop. Pesan instruksi yang sama dikirim ulang dengan jeda berlipat sampai pembeli masuk server, order terkirim, atau dibatalkan. Tidak dikirim selama menunggu stok."
+        />
+        {resend && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span className={label}>Jeda pertama (menit)</span>
+              <input className={input} inputMode="numeric" value={resendMin} onChange={(e) => setResendMin(e.target.value)} />
+              <span className="text-[11px] text-slate-500">
+                Berikutnya dua kali lipat: {(() => {
+                  const m = Math.max(1, parseInt(resendMin) || 10);
+                  return [m, m * 2, m * 4, m * 8].map((x) => `${x}`).join(" → ") + " menit …";
+                })()}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className={card}>
