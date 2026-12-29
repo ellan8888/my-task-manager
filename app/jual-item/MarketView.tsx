@@ -103,6 +103,7 @@ type Own = {
   item_info_name: string | null;
   median_price: number | null;
   search_keyword?: string | null;
+  avg_cost?: number | null;
 };
 type Data = {
   game: string;
@@ -384,6 +385,14 @@ function MarketInner() {
                   itemKey={g.k}
                   unit={g.unit}
                   ours={ourPrice}
+                  restockCost={(() => {
+                    // modal rata-rata dagangan kita (per unit produk) → per satuan kartu ini (faktor dari harga per satuan)
+                    const o = g.mine.find((x) => x.avg_cost != null);
+                    if (!o) return null;
+                    const l = g.rows.find((r) => Number(r.product_id) === Number(o.product_id));
+                    const factor = l && l.price ? (l.unit_price ?? l.price) / l.price : 1;
+                    return Number(o.avg_cost) * factor;
+                  })()}
                   cheapest={g.cheapest?.unit_price ?? null}
                   cost={costs.get(g.k)}
                   onSaved={(c) =>
@@ -629,7 +638,8 @@ function ItemCost({
   unit,
   ours,
   cheapest,
-  cost,
+  cost: manualCost,
+  restockCost,
   onSaved,
 }: {
   game: string;
@@ -638,10 +648,14 @@ function ItemCost({
   ours: number | null;
   cheapest: number | null;
   cost: Cost | undefined;
+  /** modal rata-rata dari halaman Restock (Rupiah per satuan kartu ini) — diutamakan dari modal manual */
+  restockCost?: number | null;
   onSaved: (c: Cost | null) => void;
 }) {
   const toast = useToast();
   const { rate } = useRate();
+  const fromRestock = restockCost != null;
+  const cost: Cost | undefined = fromRestock ? { item_key: itemKey, amount: restockCost!, currency: "IDR" } : manualCost;
   const [editing, setEditing] = useState(!cost);
   const [currency, setCurrency] = useState<"IDR" | "USDT">(cost?.currency || "IDR");
   const [amount, setAmount] = useState(cost ? String(cost.amount).replace(".", ",") : "");
@@ -727,12 +741,20 @@ function ItemCost({
           <span className="text-teal-700 dark:text-teal-400 tabular-nums">
             {cost?.currency === "USDT" ? `(${fmtUsdt(Number(cost.amount))})` : idr != null && rate ? `≈ ${fmtUsdt(idr / rate.idr)}` : ""}
           </span>
-          <button onClick={() => setEditing(true)} className="ml-auto font-semibold text-violet-600 dark:text-violet-400">
-            Ubah
-          </button>
-          <button onClick={() => save(true)} disabled={saving} className="font-semibold text-slate-400 hover:text-rose-600">
-            Hapus
-          </button>
+          {fromRestock ? (
+            <a href="/jual-item/restock" className="ml-auto font-semibold text-violet-600 dark:text-violet-400 hover:underline">
+              rata-rata dari Restock
+            </a>
+          ) : (
+            <>
+              <button onClick={() => setEditing(true)} className="ml-auto font-semibold text-violet-600 dark:text-violet-400">
+                Ubah
+              </button>
+              <button onClick={() => save(true)} disabled={saving} className="font-semibold text-slate-400 hover:text-rose-600">
+                Hapus
+              </button>
+            </>
+          )}
         </div>
       )}
 

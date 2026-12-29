@@ -120,7 +120,7 @@ export async function GET(req: Request) {
   // dagangan kita (semua game) → jumlah item per game + dagangan game ini
   const { data: ownAll } = await supabaseAdmin
     .from("item_own_products")
-    .select("product_id, game_id, game_name, name, type_name, price, stock, sold, item_info_id, item_info_name, median_price, search_keyword, updated_at")
+    .select("product_id, game_id, game_name, name, type_name, price, stock, sold, item_info_id, item_info_name, median_price, search_keyword, avg_cost, updated_at")
     .eq("active", true)
     .limit(3000);
   const ownItems = (ownAll || []).filter((o) => /^item\b/i.test(String(o.type_name || "").trim()));

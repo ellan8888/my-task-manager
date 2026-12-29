@@ -1,0 +1,224 @@
+// app/api/jual-item/restock/route.ts — halaman Jual Item → Restock (khusus superadmin).
+//   GET ?game_id=  → { games, game_id, products, restocks, profit, rate }
+//     products : dagangan Item kita di game itu (stok & harga dari Tokoku, modal rata-rata)
+//     restocks : 100 catatan restock terakhir di game itu
+//     profit   : untung per hari 30 hari terakhir (WIB) dari order terkirim: income − modal
+//   POST { product_id, kind: "restock" | "set", qty, price, currency, stock_before?, note? }
+//     restock → modal rata-rata baru = (stok × modal lama + qty × harga) ÷ (stok + qty)
+//     set     → modal stok sekarang = harga (tanpa menambah stok)
+//     USDT dihitung ke Rupiah dengan kurs saat dicatat (dikunci di catatan).
+//   DELETE ?id= → batalkan catatan TERAKHIR sebuah dagangan (modal kembali ke sebelum catatan itu)
+import { NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getSession, isSuperadmin } from "@/lib/auth";
+import { lockOrderCosts, movingAverage } from "@/lib/itemProfit";
+import { usdtRate } from "@/lib/usdtRate";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const fail = (message: string, status = 400) => NextResponse.json({ success: false, message }, { status });
+const isItem = (t: unknown) => /^item\b/i.test(String(t || "").trim());
+const WIB = 7 * 3600_000;
+const dayOf = (iso: string) => new Date(Date.parse(iso) + WIB).toISOString().slice(0, 10);
+
+function guard(req: Request) {
+  const s = getSession(req);
+  if (!s) return { err: fail("Unauthorized", 401) };
+  if (!isSuperadmin(s)) return { err: fail("Khusus superadmin", 403) };
+  return { s };
+}
+
+export async function GET(req: Request) {
+  const g = guard(req);
+  if (g.err) return g.err;
+  const { data: own, error } = await supabaseAdmin
+    .from("item_own_products")
+    .select("product_id, game_id, game_name, name, type_name, price, stock, sold, avg_cost, avg_cost_at, active, updated_at")
+    .limit(5000);
+  if (error) return fail(error.message, 500);
+  const items = (own || []).filter((o) => isItem(o.type_name));
+  const games = new Map<number, { game_id: number; game_name: string; items: number }>();
+  for (const o of items.filter((x) => x.active)) {
+    const cur = games.get(o.game_id) || { game_id: o.game_id, game_name: o.game_name || String(o.game_id), items: 0 };
+    cur.items++;
+    games.set(o.game_id, cur);
+  }
+  const gameList = [...games.values()].sort((a, b) => b.items - a.items || a.game_name.localeCompare(b.game_name));
+  const want = Number(new URL(req.url).searchParams.get("game_id"));
+  const gameId = gameList.some((x) => x.game_id === want) ? want : gameList[0]?.game_id ?? null;
+
+  const ids = items.filter((o) => o.game_id === gameId).map((o) => Number(o.product_id));
+  const products = items.filter((o) => o.game_id === gameId && o.active);
+  const since = new Date(Date.now() - 31 * 86400_000).toISOString();
+  const [{ data: restocks }, { data: orders }, rate] = await Promise.all([
+    ids.length
+      ? supabaseAdmin.from("item_restocks").select("*").in("product_id", ids).order("created_at", { ascending: false }).limit(100)
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    ids.length
+      ? supabaseAdmin
+          .from("item_orders")
+          .select("id, title, qty, income, cost_idr, product_id, delivered_at")
+          .eq("status", "delivered")
+          .eq("test", false)
+          .in("product_id", ids)
+          .gte("delivered_at", since)
+          .limit(5000)
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    usdtRate().catch(() => null),
+  ]);
+
+  // untung per hari (WIB); order tanpa modal terkunci → pakai modal rata-rata sekarang (ditandai perkiraan)
+  const avgOf = new Map(items.map((o) => [Number(o.product_id), o.avg_cost == null ? null : Number(o.avg_cost)]));
+  const priceOf = new Map(items.map((o) => [Number(o.product_id), o.price == null ? null : Number(o.price)]));
+  type Day = { date: string; orders: number; qty: number; income: number; cost: number; profit: number; no_cost: number; estimated: number };
+  const days = new Map<string, Day>();
+  const perProduct = new Map<number, { qty: number; income: number; cost: number; profit: number; no_cost: number }>();
+  const today = dayOf(new Date().toISOString());
+  for (const o of (orders || []) as { qty: number; income: number | null; cost_idr: number | null; product_id: number; delivered_at: string }[]) {
+    const d = dayOf(o.delivered_at);
+    const day = days.get(d) || { date: d, orders: 0, qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0, estimated: 0 };
+    const qty = Math.max(1, Number(o.qty) || 1);
+    let income = o.income == null ? null : Number(o.income);
+    if (income == null) {
+      const p = priceOf.get(Number(o.product_id));
+      income = p == null ? 0 : p * qty * 0.88; // order lama tanpa income: perkiraan harga × 88%
+      day.estimated++;
+    }
+    let cost = o.cost_idr == null ? null : Number(o.cost_idr);
+    if (cost == null) {
+      const a = avgOf.get(Number(o.product_id));
+      if (a != null) {
+        cost = a * qty;
+        day.estimated++;
+      }
+    }
+    day.orders++;
+    day.qty += qty;
+    day.income += income;
+    if (cost == null) day.no_cost++;
+    else {
+      day.cost += cost;
+      day.profit += income - cost;
+    }
+    days.set(d, day);
+    if (d === today) {
+      const pp = perProduct.get(Number(o.product_id)) || { qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0 };
+      pp.qty += qty;
+      pp.income += income;
+      if (cost == null) pp.no_cost++;
+      else {
+        pp.cost += cost;
+        pp.profit += income - cost;
+      }
+      perProduct.set(Number(o.product_id), pp);
+    }
+  }
+  const dayList = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+  const sum = (n: number) => {
+    const cut = dayOf(new Date(Date.now() - (n - 1) * 86400_000).toISOString());
+    return dayList
+      .filter((d) => d.date >= cut)
+      .reduce(
+        (a, d) => ({ orders: a.orders + d.orders, qty: a.qty + d.qty, income: a.income + d.income, cost: a.cost + d.cost, profit: a.profit + d.profit, no_cost: a.no_cost + d.no_cost }),
+        { orders: 0, qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0 },
+      );
+  };
+
+  return NextResponse.json({
+    success: true,
+    games: gameList,
+    game_id: gameId,
+    products: products.map((p) => ({ ...p, today: perProduct.get(Number(p.product_id)) || null })),
+    restocks: restocks || [],
+    profit: { today: sum(1), d7: sum(7), d30: sum(30), days: dayList },
+    rate,
+  });
+}
+
+export async function POST(req: Request) {
+  const g = guard(req);
+  if (g.err) return g.err;
+  const b = await req.json().catch(() => ({}));
+  const id = Number(b.product_id);
+  if (!Number.isSafeInteger(id) || id <= 0) return fail("Produk tidak valid");
+  const kind = b.kind === "set" ? "set" : "restock";
+  const qty = kind === "set" ? 0 : Math.round(Number(b.qty));
+  const price = Number(b.price);
+  const currency = b.currency === "USDT" ? "USDT" : "IDR";
+  if (kind === "restock" && (!Number.isFinite(qty) || qty <= 0 || qty > 1e9)) return fail("Jumlah restock tidak valid");
+  if (!Number.isFinite(price) || price < 0 || price > 1e12) return fail("Harga tidak valid");
+
+  const { data: p } = await supabaseAdmin
+    .from("item_own_products")
+    .select("product_id, game_id, name, stock, avg_cost")
+    .eq("product_id", id)
+    .maybeSingle();
+  if (!p) return fail("Dagangan tidak ditemukan", 404);
+
+  let rate: number | null = null;
+  if (currency === "USDT") {
+    try {
+      rate = (await usdtRate()).idr;
+    } catch {
+      return fail("Kurs USDT tidak terbaca — coba lagi atau isi dalam Rupiah", 502);
+    }
+  }
+  const costIdr = currency === "USDT" ? price * rate! : price;
+  const stockBefore = b.stock_before != null && b.stock_before !== "" ? Math.max(0, Math.round(Number(b.stock_before))) : Number(p.stock) || 0;
+  const avgBefore = p.avg_cost == null ? null : Number(p.avg_cost);
+  const avgAfter = kind === "set" ? costIdr : movingAverage(stockBefore, avgBefore, qty, costIdr);
+  const now = new Date().toISOString();
+
+  const { data: rec, error } = await supabaseAdmin
+    .from("item_restocks")
+    .insert({
+      product_id: id,
+      game_id: p.game_id,
+      product_name: p.name,
+      kind,
+      qty,
+      price,
+      currency,
+      rate,
+      cost_idr: Math.round(costIdr * 100) / 100,
+      stock_before: stockBefore,
+      avg_before: avgBefore,
+      avg_after: Math.round(avgAfter * 100) / 100,
+      note: typeof b.note === "string" ? b.note.trim().slice(0, 200) || null : null,
+      created_by: g.s!.username,
+      created_at: now,
+    })
+    .select("*")
+    .single();
+  if (error) return fail(error.message, 500);
+  await supabaseAdmin
+    .from("item_own_products")
+    .update({ avg_cost: Math.round(avgAfter * 100) / 100, avg_cost_at: now })
+    .eq("product_id", id);
+  await lockOrderCosts().catch(() => 0);
+  return NextResponse.json({ success: true, restock: rec });
+}
+
+export async function DELETE(req: Request) {
+  const g = guard(req);
+  if (g.err) return g.err;
+  const rid = Number(new URL(req.url).searchParams.get("id"));
+  if (!Number.isSafeInteger(rid) || rid <= 0) return fail("id wajib");
+  const { data: r } = await supabaseAdmin.from("item_restocks").select("id, product_id, avg_before").eq("id", rid).maybeSingle();
+  if (!r) return fail("Catatan tidak ditemukan", 404);
+  const { data: last } = await supabaseAdmin
+    .from("item_restocks")
+    .select("id")
+    .eq("product_id", r.product_id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (last?.id !== rid) return fail("Hanya catatan terakhir dagangan ini yang bisa dibatalkan");
+  await supabaseAdmin.from("item_restocks").delete().eq("id", rid);
+  await supabaseAdmin
+    .from("item_own_products")
+    .update({ avg_cost: r.avg_before, avg_cost_at: new Date().toISOString() })
+    .eq("product_id", r.product_id);
+  return NextResponse.json({ success: true });
+}

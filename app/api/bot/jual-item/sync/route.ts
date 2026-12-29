@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
 import { notify } from "@/lib/notify";
+import { lockOrderCosts } from "@/lib/itemProfit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,6 +55,8 @@ export async function POST(req: Request) {
         updated_at: iso(o.updated_at),
         delivered_at: iso(o.delivered_at),
         synced_at: now,
+        // pendapatan bersih dari Itemku — bot lama tidak mengirimnya (kolom lama dibiarkan)
+        ...(typeof o.income === "number" && Number.isFinite(o.income) ? { income: o.income } : {}),
       }))
       .filter((r) => r.id);
     const ids = rows.map((r) => r.id as string);
@@ -61,6 +64,9 @@ export async function POST(req: Request) {
     const prev = new Map((before || []).map((r) => [r.id as string, r.status as string]));
     const { error } = await supabaseAdmin.from("item_orders").upsert(rows, { onConflict: "id" });
     if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+
+    // modal order yang baru terkirim dikunci (untung harian di halaman Restock)
+    if (rows.some((r) => r.status === "delivered")) await lockOrderCosts().catch(() => 0);
 
     const fresh = rows.filter((r) => r.status && ALERT[r.status] && prev.get(r.id as string) !== r.status && !r.test);
     if (fresh.length) {

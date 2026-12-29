@@ -11,7 +11,7 @@ import { useToast } from "@/app/components/ToastProvider";
 import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonText } from "@/app/components/Skeleton";
 
-type ActivePage = "tasks" | "joki" | "jual" | "jual-pasar";
+type ActivePage = "tasks" | "joki" | "jual" | "jual-pasar" | "jual-restock";
 
 type AppShellProps = {
   active: ActivePage;
@@ -219,7 +219,7 @@ export default function AppShell({
 
   // ── Badge Jual Item (khusus superadmin) ──────────────────────
   const isSuper = currentUser?.role === "superadmin";
-  const isJual = active === "jual" || active === "jual-pasar";
+  const isJual = active === "jual" || active === "jual-pasar" || active === "jual-restock";
   const [jualOpen, setJualOpen] = useState(isJual);
   const [itemCount, setItemCount] = useState<{ live: number; attention: number } | null>(null);
   useEffect(() => {
@@ -410,6 +410,7 @@ export default function AppShell({
                         {[
                           { href: "/jual-item", icon: "fa-truck-fast", label: "Order & Bot", on: active === "jual" },
                           { href: "/jual-item/pasar", icon: "fa-chart-line", label: "Pasar", on: active === "jual-pasar" },
+                          { href: "/jual-item/restock", icon: "fa-boxes-stacked", label: "Restock", on: active === "jual-restock" },
                         ].map((it) => (
                           <Link
                             key={it.href}
