@@ -102,6 +102,7 @@ type Own = {
   sold: number | null;
   item_info_name: string | null;
   median_price: number | null;
+  search_keyword?: string | null;
 };
 type Data = {
   game: string;
@@ -338,6 +339,8 @@ function MarketInner() {
                       Dagangan kita: {g.mine.map((o) => `${o.name}${o.sold ? ` (${o.sold} terjual)` : ""}`).join(", ")}
                     </p>
                   )}
+                  {curGame?.scan_mode === "search" &&
+                    g.mine.map((o) => <KeywordEdit key={o.product_id} own={o} onSaved={load} />)}
                 </div>
                 {ourPrice !== null ? (
                   <div className="text-right">
@@ -520,6 +523,67 @@ function MarketInner() {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Kata cari satu dagangan kita (mode cari per item kita) ───────────────
+function KeywordEdit({ own, onSaved }: { own: Own; onSaved: () => void }) {
+  const toast = useToast();
+  const auto = String(own.name || "").split("|")[0].trim();
+  const [edit, setEdit] = useState(false);
+  const [kw, setKw] = useState(own.search_keyword || "");
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string) => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/jual-item/market/keyword", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: own.product_id, keyword: value }),
+      }).then((x) => x.json());
+      if (!r.success) throw new Error(r.message || "Kata cari belum tersimpan");
+      toast.success("Kata cari disimpan — dipakai di pencarian berikutnya");
+      setEdit(false);
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!edit)
+    return (
+      <p className="text-[11px] text-slate-500 mt-0.5">
+        <i className="fa-solid fa-magnifying-glass mr-1"></i>
+        Dicari di Itemku dengan “{own.search_keyword || auto}”{own.search_keyword ? "" : " (nama produk)"}{" "}
+        <button onClick={() => setEdit(true)} className="font-semibold text-violet-600 dark:text-violet-400 hover:underline">
+          Ubah
+        </button>
+      </p>
+    );
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+      <input
+        autoFocus
+        value={kw}
+        onChange={(e) => setKw(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && save(kw)}
+        placeholder={auto}
+        aria-label={`Kata cari untuk ${own.name}`}
+        className="w-48 bg-slate-50 dark:bg-slate-950 rounded-lg px-2 py-1 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-violet-500"
+      />
+      <button disabled={busy} onClick={() => save(kw)} className="px-2 py-1 rounded-lg bg-violet-600 text-white font-semibold disabled:opacity-40">
+        Simpan
+      </button>
+      {own.search_keyword && (
+        <button disabled={busy} onClick={() => save("")} className="font-semibold text-slate-500">
+          Pakai nama produk
+        </button>
+      )}
+      <button onClick={() => setEdit(false)} className="font-semibold text-slate-400">
+        Batal
+      </button>
     </div>
   );
 }

@@ -79,7 +79,7 @@ export async function POST(req: Request) {
           itemku_game_id: gid,
           classifier,
           scan_mode: classifier === "chop" ? "category" : "search",
-          enabled: true,
+          enabled: false,
           sort: sort++,
         })
         .then(() => undefined, () => undefined);

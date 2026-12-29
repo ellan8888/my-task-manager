@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   const { data: own } = await supabaseAdmin
     .from("item_own_products")
-    .select("game_id, name, type_name")
+    .select("game_id, name, type_name, search_keyword")
     .eq("active", true)
     .limit(3000);
   const own_items: Record<string, string[]> = {};
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     if (!g.itemku_game_id) continue;
     const names = (own || [])
       .filter((o) => o.game_id === g.itemku_game_id && /^item\b/i.test(String(o.type_name || "").trim()) && o.name)
-      .map((o) => String(o.name).split("|")[0].trim());
+      .map((o) => (o.search_keyword && String(o.search_keyword).trim()) || String(o.name).split("|")[0].trim());
     own_items[g.game] = [...new Set(names)].slice(0, 200);
   }
   return NextResponse.json({ success: true, games: games || [], rules: rules || [], own_items });
