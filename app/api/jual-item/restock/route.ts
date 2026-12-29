@@ -71,13 +71,15 @@ export async function GET(req: Request) {
   // untung per hari (WIB); order tanpa modal terkunci → pakai modal rata-rata sekarang (ditandai perkiraan)
   const avgOf = new Map(items.map((o) => [Number(o.product_id), o.avg_cost == null ? null : Number(o.avg_cost)]));
   const priceOf = new Map(items.map((o) => [Number(o.product_id), o.price == null ? null : Number(o.price)]));
-  type Day = { date: string; orders: number; qty: number; income: number; cost: number; profit: number; no_cost: number; estimated: number };
+  type Line = { product_id: number; name: string; orders: number; qty: number; income: number; cost: number; profit: number; no_cost: number };
+  type Day = { date: string; orders: number; qty: number; income: number; cost: number; profit: number; no_cost: number; estimated: number; items: Line[] };
+  const nameOf = new Map(items.map((o) => [Number(o.product_id), o.name || String(o.product_id)]));
   const days = new Map<string, Day>();
   const perProduct = new Map<number, { qty: number; income: number; cost: number; profit: number; no_cost: number }>();
   const today = dayOf(new Date().toISOString());
   for (const o of (orders || []) as { qty: number; income: number | null; cost_idr: number | null; product_id: number; delivered_at: string }[]) {
     const d = dayOf(o.delivered_at);
-    const day = days.get(d) || { date: d, orders: 0, qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0, estimated: 0 };
+    const day = days.get(d) || { date: d, orders: 0, qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0, estimated: 0, items: [] };
     const qty = Math.max(1, Number(o.qty) || 1);
     let income = o.income == null ? null : Number(o.income);
     if (income == null) {
@@ -101,6 +103,21 @@ export async function GET(req: Request) {
       day.cost += cost;
       day.profit += income - cost;
     }
+    // rincian per item yang terjual hari itu
+    const pid = Number(o.product_id);
+    let line = day.items.find((l) => l.product_id === pid);
+    if (!line) {
+      line = { product_id: pid, name: nameOf.get(pid) || String(pid), orders: 0, qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0 };
+      day.items.push(line);
+    }
+    line.orders++;
+    line.qty += qty;
+    line.income += income;
+    if (cost == null) line.no_cost++;
+    else {
+      line.cost += cost;
+      line.profit += income - cost;
+    }
     days.set(d, day);
     if (d === today) {
       const pp = perProduct.get(Number(o.product_id)) || { qty: 0, income: 0, cost: 0, profit: 0, no_cost: 0 };
@@ -115,6 +132,7 @@ export async function GET(req: Request) {
     }
   }
   const dayList = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+  for (const d of dayList) d.items.sort((a, b) => b.profit - a.profit || b.qty - a.qty);
   const sum = (n: number) => {
     const cut = dayOf(new Date(Date.now() - (n - 1) * 86400_000).toISOString());
     return dayList

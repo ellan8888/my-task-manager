@@ -41,7 +41,8 @@ type Restock = {
   created_at: string;
 };
 type Sum = { orders: number; qty: number; income: number; cost: number; profit: number; no_cost: number };
-type Day = Sum & { date: string; estimated: number };
+type Line = { product_id: number; name: string; orders: number; qty: number; income: number; cost: number; profit: number; no_cost: number };
+type Day = Sum & { date: string; estimated: number; items: Line[] };
 type Data = {
   games: { game_id: number; game_name: string; items: number }[];
   game_id: number | null;
@@ -469,49 +470,76 @@ function History({ restocks, names, reload }: { restocks: Restock[]; names: Map<
   );
 }
 
-// ── Untung per hari ─────────────────────────────────────────────────────
+// ── Untung per hari: tiap hari dibuka → item apa saja yang terjual hari itu ──
 function Daily({ days }: { days: Day[] }) {
+  const [open, setOpen] = useState<string | null>(days[0]?.date ?? null);
   return (
     <div className={`${card} p-4 md:p-5`}>
       <h3 className="font-bold text-slate-800 dark:text-slate-100">Untung per hari</h3>
-      <p className="text-xs text-slate-500 mt-0.5">Pendapatan bersih dari Itemku (sudah dipotong biaya) dikurangi modal saat order terkirim.</p>
+      <p className="text-xs text-slate-500 mt-0.5">
+        Dari item yang terjual (order terkirim) di hari itu: pendapatan bersih dari Itemku dikurangi modal item yang terjual. Klik tanggal untuk
+        melihat rinciannya.
+      </p>
       {days.length === 0 ? (
         <p className="text-sm text-slate-500 mt-3">Belum ada order terkirim dalam 30 hari terakhir.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto max-h-[460px] overflow-y-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-[11px] text-slate-500 text-left">
-                <th className="font-semibold py-1.5 pr-2">Tanggal</th>
-                <th className="font-semibold py-1.5 pr-2 text-right">Terjual</th>
-                <th className="font-semibold py-1.5 pr-2 text-right">Pendapatan</th>
-                <th className="font-semibold py-1.5 pr-2 text-right">Modal</th>
-                <th className="font-semibold py-1.5 text-right">Untung</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {days.map((d) => (
-                <tr key={d.date}>
-                  <td className="py-2 pr-2 whitespace-nowrap">{dateLabel(d.date)}</td>
-                  <td className="py-2 pr-2 text-right tabular-nums">
-                    {d.qty}
-                    <span className="block text-[11px] text-slate-500">{d.orders} order</span>
-                  </td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{rp(d.income)}</td>
-                  <td className="py-2 pr-2 text-right tabular-nums">{rp(d.cost)}</td>
-                  <td className={`py-2 text-right tabular-nums font-bold ${tone(d.profit)}`}>
+        <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800 max-h-[560px] overflow-y-auto">
+          {days.map((d) => {
+            const isOpen = open === d.date;
+            return (
+              <li key={d.date}>
+                <button
+                  onClick={() => setOpen(isOpen ? null : d.date)}
+                  aria-expanded={isOpen}
+                  className="w-full flex items-center gap-3 py-2.5 text-left text-sm"
+                >
+                  <i className={`fa-solid fa-chevron-right text-[10px] text-slate-400 transition-transform ${isOpen ? "rotate-90" : ""}`}></i>
+                  <span className="font-semibold whitespace-nowrap">{dateLabel(d.date)}</span>
+                  <span className="text-xs text-slate-500 truncate">
+                    {d.qty} terjual · {d.items.length} item · pendapatan {rp(d.income)}
+                  </span>
+                  <span className={`ml-auto font-bold tabular-nums ${d.no_cost ? "text-slate-500" : tone(d.profit)}`}>
                     {rp(d.profit)}
                     {(d.no_cost > 0 || d.estimated > 0) && (
-                      <span className="block text-[10px] font-normal text-amber-600 dark:text-amber-400">
-                        {d.no_cost > 0 ? `${d.no_cost} tanpa modal` : "sebagian perkiraan"}
+                      <span className="block text-[10px] font-normal text-right text-amber-600 dark:text-amber-400">
+                        {d.no_cost > 0 ? `${d.no_cost} order tanpa modal` : "sebagian perkiraan"}
                       </span>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </span>
+                </button>
+                {isOpen && (
+                  <table className="w-full text-xs mb-3">
+                    <thead>
+                      <tr className="text-[11px] text-slate-500 text-left">
+                        <th className="font-semibold py-1 pl-6 pr-2">Item terjual</th>
+                        <th className="font-semibold py-1 pr-2 text-right">Jumlah</th>
+                        <th className="font-semibold py-1 pr-2 text-right">Pendapatan</th>
+                        <th className="font-semibold py-1 pr-2 text-right">Modal</th>
+                        <th className="font-semibold py-1 text-right">Untung</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.items.map((l) => (
+                        <tr key={l.product_id} className="border-t border-slate-100 dark:border-slate-800/60">
+                          <td className="py-1.5 pl-6 pr-2">
+                            {l.name}
+                            <span className="text-slate-400"> · {l.orders} order</span>
+                          </td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">{l.qty}</td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">{rp(l.income)}</td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">{l.no_cost ? <span className="text-amber-600">belum diisi</span> : rp(l.cost)}</td>
+                          <td className={`py-1.5 text-right tabular-nums font-semibold ${l.no_cost ? "text-slate-400" : tone(l.profit)}`}>
+                            {l.no_cost ? "-" : rp(l.profit)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
