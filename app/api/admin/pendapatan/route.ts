@@ -37,6 +37,49 @@ async function loadIncome(fromISO: string, toISO: string) {
   );
 }
 
+/**
+ * Order Jual Item yang sudah terkirim → baris pendapatan Ellan (halaman ini saja).
+ * Sengaja TIDAK dicatat ke income_log: baris income_log otomatis menambah saldo yang bisa ditarik (ledger).
+ * id negatif supaya tidak bentrok dengan id income_log. Order yang sudah ada di income_log dilewati.
+ */
+async function loadItemIncome(fromISO: string, toISO: string): Promise<IncomeRow[]> {
+  const items = await fetchAll<{ id: string; title: string | null; income: number | null; buyer: string | null; buyer_display: string | null; delivered_at: string | null }>(
+    (a, b) =>
+      supabaseAdmin
+        .from("item_orders")
+        .select("id, title, income, buyer, buyer_display, delivered_at")
+        .eq("status", "delivered")
+        .eq("test", false)
+        .gt("income", 0)
+        .gte("delivered_at", fromISO)
+        .lt("delivered_at", toISO)
+        .order("delivered_at", { ascending: false })
+        .order("id")
+        .range(a, b)
+  );
+  const logged = new Set<string>();
+  for (let i = 0; i < items.length; i += 300) {
+    const { data, error } = await supabaseAdmin
+      .from("income_log")
+      .select("order_id")
+      .in("order_id", items.slice(i, i + 300).map((o) => o.id));
+    if (error) throw new Error(error.message);
+    for (const r of data || []) logged.add(r.order_id);
+  }
+  return items
+    .filter((o) => !logged.has(o.id))
+    .map((o, i) => ({
+      id: -(i + 1),
+      order_id: o.id,
+      joki_name: "ellan",
+      roblox_username: o.buyer,
+      amount: Number(o.income) || 0,
+      completed_at: o.delivered_at,
+      product_title: o.title,
+      buyer_name: o.buyer_display,
+    }));
+}
+
 export async function GET(request: Request) {
   if (!isEllan(getSession(request))) {
     return NextResponse.json({ success: false, message: "Khusus Ellan" }, { status: 403 });
@@ -56,14 +99,19 @@ export async function GET(request: Request) {
     const span = end.getTime() - start.getTime();
     const prevStart = new Date(start.getTime() - span);
 
-    const [rows, prevRows] = await Promise.all([
+    const [logRows, prevLog, itemRows, prevItems] = await Promise.all([
       loadIncome(start.toISOString(), end.toISOString()),
       loadIncome(prevStart.toISOString(), start.toISOString()),
+      loadItemIncome(start.toISOString(), end.toISOString()),
+      loadItemIncome(prevStart.toISOString(), start.toISOString()),
     ]);
+    const time = (r: IncomeRow) => (r.completed_at ? Date.parse(r.completed_at) : 0);
+    const rows = [...logRows, ...itemRows].sort((a, b) => time(b) - time(a));
+    const prevRows = [...prevLog, ...prevItems];
 
     // Kotor & fee dari income_fee_log
     const feeMap = new Map<number, { gross: number; fee: number }>();
-    const ids = rows.map((r) => r.id);
+    const ids = logRows.map((r) => r.id);
     for (let i = 0; i < ids.length; i += 500) {
       const { data } = await supabaseAdmin
         .from("income_fee_log")
