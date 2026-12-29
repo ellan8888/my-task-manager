@@ -9,6 +9,7 @@ import { useToast } from "@/app/components/ToastProvider";
 import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { EmptyState } from "@/app/components/ui";
+import { downloadReportPdf } from "./reportPdf";
 
 type Product = {
   product_id: number;
@@ -109,12 +110,14 @@ export default function RestockPage() {
 
 function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: number) => void; reload: () => void }) {
   const [form, setForm] = useState<{ p: Product; kind: "restock" | "set" } | null>(null);
+  const [report, setReport] = useState(false);
   const noCost = data.products.filter((p) => p.avg_cost == null);
   const names = useMemo(() => new Map(data.products.map((p) => [p.product_id, p.name])), [data.products]);
 
   return (
     <div className="space-y-5">
       {/* game */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game">
         {data.games.map((g) => (
           <button
@@ -132,6 +135,22 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
           </button>
         ))}
       </div>
+        <button
+          onClick={() => setReport((v) => !v)}
+          aria-expanded={report}
+          className="press px-4 py-2 rounded-xl text-sm font-bold border bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-400"
+        >
+          <i className="fa-solid fa-file-pdf mr-2 text-rose-500"></i>Rekap PDF
+        </button>
+      </div>
+
+      {report && (
+        <ReportPanel
+          gameId={data.game_id}
+          gameName={data.games.find((g) => g.game_id === data.game_id)?.game_name || ""}
+          onClose={() => setReport(false)}
+        />
+      )}
 
       {/* untung */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -258,6 +277,128 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <History restocks={data.restocks} names={names} reload={reload} />
         <Daily days={data.profit.days} />
+      </div>
+    </div>
+  );
+}
+
+// ── Rekap PDF: pilih periode & game lalu unduh ──────────────────────────
+const wibToday = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+const shift = (d: string, days: number) => new Date(Date.parse(d + "T00:00:00Z") + days * 86400_000).toISOString().slice(0, 10);
+function presetRange(k: string): [string, string] {
+  const t = wibToday();
+  if (k === "yesterday") return [shift(t, -1), shift(t, -1)];
+  if (k === "7d") return [shift(t, -6), t];
+  if (k === "30d") return [shift(t, -29), t];
+  if (k === "month") return [t.slice(0, 8) + "01", t];
+  if (k === "lastmonth") {
+    const first = t.slice(0, 8) + "01";
+    const end = shift(first, -1);
+    return [end.slice(0, 8) + "01", end];
+  }
+  return [t, t];
+}
+const PRESETS: [string, string][] = [
+  ["today", "Hari ini"],
+  ["yesterday", "Kemarin"],
+  ["7d", "7 hari"],
+  ["30d", "30 hari"],
+  ["month", "Bulan ini"],
+  ["lastmonth", "Bulan lalu"],
+];
+
+function ReportPanel({ gameId, gameName, onClose }: { gameId: number | null; gameName: string; onClose: () => void }) {
+  const toast = useToast();
+  const [preset, setPreset] = useState("today");
+  const [[from, to], setRange] = useState<[string, string]>(presetRange("today"));
+  const [allGames, setAllGames] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const make = async () => {
+    setBusy(true);
+    try {
+      const q = new URLSearchParams({ from, to });
+      if (!allGames && gameId) q.set("game_id", String(gameId));
+      const r = await fetch(`/api/jual-item/restock/report?${q}`, { cache: "no-store" }).then((x) => x.json());
+      if (!r.success) throw new Error(r.message || "Data rekap tidak terbaca");
+      await downloadReportPdf(r);
+      toast.success("Rekap PDF diunduh");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`${card} p-4 md:p-5`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-slate-800 dark:text-slate-100">Rekap PDF</h3>
+          <p className="text-xs text-slate-500 mt-0.5">Pendapatan bersih, modal, dan untung per hari dan per item, plus restock di periode itu.</p>
+        </div>
+        <button onClick={onClose} className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Tutup">
+          <i className="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {PRESETS.map(([k, l]) => (
+          <button
+            key={k}
+            onClick={() => {
+              setPreset(k);
+              setRange(presetRange(k));
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+              preset === k ? "bg-violet-600 border-violet-600 text-white" : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-3 text-xs">
+        <label className="font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <span className="block">Dari</span>
+          <input
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => {
+              setPreset("");
+              setRange([e.target.value, to]);
+            }}
+            className={input}
+          />
+        </label>
+        <label className="font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <span className="block">Sampai</span>
+          <input
+            type="date"
+            value={to}
+            min={from}
+            onChange={(e) => {
+              setPreset("");
+              setRange([from, e.target.value]);
+            }}
+            className={input}
+          />
+        </label>
+        <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-semibold">
+          <button onClick={() => setAllGames(false)} className={`px-3 py-2 rounded-lg ${!allGames ? "bg-white dark:bg-slate-950 shadow-sm text-slate-900 dark:text-white" : "text-slate-500"}`}>
+            {gameName || "Game ini"}
+          </button>
+          <button onClick={() => setAllGames(true)} className={`px-3 py-2 rounded-lg ${allGames ? "bg-white dark:bg-slate-950 shadow-sm text-slate-900 dark:text-white" : "text-slate-500"}`}>
+            Semua game
+          </button>
+        </div>
+        <button
+          disabled={busy || !from || !to}
+          onClick={make}
+          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold disabled:opacity-40"
+        >
+          {busy ? <i className="fa-solid fa-spinner fa-spin"></i> : <><i className="fa-solid fa-download mr-2"></i>Unduh PDF</>}
+        </button>
       </div>
     </div>
   );
