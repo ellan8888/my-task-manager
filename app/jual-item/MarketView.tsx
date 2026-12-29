@@ -492,37 +492,6 @@ function MarketInner() {
         })}
       </div>
 
-      <div className={`${card} p-4 md:p-5`}>
-        <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-          <i className="fa-solid fa-clock-rotate-left text-violet-500"></i> Perubahan harga terbaru
-        </h3>
-        <p className="text-xs text-slate-500 mt-0.5">Hanya item yang kita jual di {curGame?.name || "game ini"}. Setiap perubahan dikirim juga sebagai notifikasi.</p>
-        {data.changes.length === 0 ? (
-          <p className="text-sm text-slate-500 mt-3">Belum ada toko yang mengubah harga item yang kita jual sejak mulai dipantau.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-            {data.changes.slice(0, 40).map((c, i) => {
-              const up = c.to > c.from;
-              return (
-                <li key={`${c.product_id}-${c.at}-${i}`} className="py-2 flex items-center justify-between gap-3 text-sm">
-                  <span className="min-w-0">
-                    <b>{c.is_own ? "Allan CH Store (kita)" : c.shop || "toko ?"}</b>{" "}
-                    <span className="text-slate-500">{up ? "menaikkan" : "menurunkan"} harga</span>{" "}
-                    <a href={c.url || "#"} target="_blank" rel="noopener noreferrer" className="hover:text-violet-600">
-                      {c.name}
-                    </a>
-                  </span>
-                  <span className={`shrink-0 tabular-nums text-right ${up ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
-                    <i className={`fa-solid ${up ? "fa-arrow-up" : "fa-arrow-down"} mr-1`}></i>
-                    {rp(c.from)} → {rp(c.to)}
-                    <span className="block text-[11px] text-slate-500">{when(c.at, now)}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
     </div>
   );
 }
