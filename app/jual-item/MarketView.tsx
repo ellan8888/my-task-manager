@@ -466,7 +466,7 @@ function MarketInner() {
                             title={r.stock_at ? `dibaca ${when(r.stock_at, now)}` : "belum dibaca"}
                           >
                             {r.stock === null || r.stock === undefined ? (
-                              <span className="text-slate-400">–</span>
+                              <span className="text-[11px] text-slate-400">belum dibaca</span>
                             ) : r.stock === 0 ? (
                               <span className="font-bold text-rose-600 dark:text-rose-400">habis</span>
                             ) : (
