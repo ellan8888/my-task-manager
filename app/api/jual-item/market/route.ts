@@ -128,6 +128,21 @@ export async function GET(req: Request) {
   for (const o of ownItems) ownCount.set(o.game_id, (ownCount.get(o.game_id) || 0) + 1);
   const curGid = curGame?.itemku_game_id ?? null;
   const own = curGid ? ownItems.filter((o) => o.game_id === curGid) : [];
+  // harga & stok produk KITA diambil dari Tokoku (langsung berubah saat diganti di Dagangan; data pasar publik
+  // Itemku bisa tertinggal beberapa menit). Harga per satuan ikut dihitung ulang dengan faktor satuan yang sama.
+  const ownById = new Map(ownItems.map((o) => [Number(o.product_id), o]));
+  for (const l of listings) {
+    const o = ownById.get(Number(l.product_id));
+    if (!o || o.price == null) continue;
+    const price = Number(o.price);
+    if (l.price !== price) {
+      const factor = l.price && l.unit_price != null ? Number(l.unit_price) / Number(l.price) : 1;
+      l.unit_price = Math.round(price * factor * 100) / 100;
+      l.price = price;
+    }
+    if (o.stock != null) l.stock = Number(o.stock);
+    l.is_own = true;
+  }
 
   const [{ data: costs }, { data: rules }] = await Promise.all([
     supabaseAdmin.from("item_cost").select("item_key, amount, currency, updated_by, updated_at").eq("game", game),
