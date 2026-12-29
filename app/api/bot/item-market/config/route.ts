@@ -23,13 +23,20 @@ export async function GET(req: Request) {
     .select("game_id, name, type_name, search_keyword")
     .eq("active", true)
     .limit(3000);
+  // own_items: kata cari per game (kata cari sendiri, boleh beberapa dipisah koma; kosong = nama produk)
+  // own_names: nama dagangan Item kita — worker hanya menyimpan hasil cari yang item-nya sama dengan dagangan ini
   const own_items: Record<string, string[]> = {};
+  const own_names: Record<string, string[]> = {};
   for (const g of games || []) {
     if (!g.itemku_game_id) continue;
-    const names = (own || [])
-      .filter((o) => o.game_id === g.itemku_game_id && /^item\b/i.test(String(o.type_name || "").trim()) && o.name)
-      .map((o) => (o.search_keyword && String(o.search_keyword).trim()) || String(o.name).split("|")[0].trim());
-    own_items[g.game] = [...new Set(names)].slice(0, 200);
+    const mine = (own || []).filter((o) => o.game_id === g.itemku_game_id && /^item\b/i.test(String(o.type_name || "").trim()) && o.name);
+    const terms = mine.flatMap((o) =>
+      o.search_keyword && String(o.search_keyword).trim()
+        ? String(o.search_keyword).split(",").map((w) => w.trim()).filter(Boolean)
+        : [String(o.name).split("|")[0].trim()],
+    );
+    own_items[g.game] = [...new Set(terms)].slice(0, 200);
+    own_names[g.game] = [...new Set(mine.map((o) => String(o.name)))].slice(0, 200);
   }
-  return NextResponse.json({ success: true, games: games || [], rules: rules || [], own_items });
+  return NextResponse.json({ success: true, games: games || [], rules: rules || [], own_items, own_names });
 }

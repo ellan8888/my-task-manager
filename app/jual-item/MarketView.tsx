@@ -569,9 +569,9 @@ function KeywordEdit({ own, onSaved }: { own: Own; onSaved: () => void }) {
         value={kw}
         onChange={(e) => setKw(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && save(kw)}
-        placeholder={auto}
+        placeholder={`${auto} (boleh beberapa, pisah koma)`}
         aria-label={`Kata cari untuk ${own.name}`}
-        className="w-48 bg-slate-50 dark:bg-slate-950 rounded-lg px-2 py-1 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-violet-500"
+        className="w-64 bg-slate-50 dark:bg-slate-950 rounded-lg px-2 py-1 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-violet-500"
       />
       <button disabled={busy} onClick={() => save(kw)} className="px-2 py-1 rounded-lg bg-violet-600 text-white font-semibold disabled:opacity-40">
         Simpan
