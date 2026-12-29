@@ -4,6 +4,7 @@
 //     listings   : semua produk pesaing aktif di game tersebut (+ yang dipantau walau sudah tidak aktif)
 //     watches    : pilihan pesaing yang dipantau per produk kita
 //     candidates : { our_id: [[competitor_id, skor, alasan]] } — yang relevan menurut spesifikasi (OCR/deskripsi)
+//     costs      : harga modal per produk kita ({ product_id, amount, currency, note, updated_by, updated_at })
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getSession } from "@/lib/auth";
@@ -37,8 +38,11 @@ export async function GET(req: Request) {
       listings.push(...(gone || []));
     }
 
-    const candidates = await relevantCandidates(products);
-    return NextResponse.json({ success: true, products, listings, watches, candidates });
+    const [candidates, { data: costs }] = await Promise.all([
+      relevantCandidates(products),
+      supabaseAdmin.from("market_cost").select("product_id, amount, currency, note, updated_by, updated_at").limit(5000),
+    ]);
+    return NextResponse.json({ success: true, products, listings, watches, candidates, costs: costs || [] });
   } catch (e) {
     return NextResponse.json({ success: false, message: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

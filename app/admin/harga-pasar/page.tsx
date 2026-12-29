@@ -9,6 +9,7 @@ import AdminHeader from "@/app/components/AdminHeader";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import MyProducts, { Segmented, SpecChips, Thumb } from "./MyProducts";
 import type { Specs } from "@/lib/marketMatch";
+import { RateBar, Usdt, UsdtProvider } from "./usdt";
 
 type Listing = {
   product_id: number;
@@ -42,7 +43,7 @@ const hasSpecs = (s: Specs | null) => !!s && !!(s.income || s.speed || s.max);
 export default function HargaPasarPage() {
   const [tab, setTab] = useState<"mine" | "all">("mine");
   return (
-    <>
+    <UsdtProvider>
       <AdminHeader
         icon="fa-chart-column"
         iconClassName="from-cyan-600 to-sky-500 shadow-cyan-600/30"
@@ -65,10 +66,11 @@ export default function HargaPasarPage() {
               </button>
             ))}
           </nav>
+          <RateBar />
           {tab === "mine" ? <MyProducts /> : <AllListings />}
         </div>
       </div>
-    </>
+    </UsdtProvider>
   );
 }
 
@@ -171,6 +173,7 @@ function AllListings() {
                         </a>
                         <div className="flex items-baseline gap-2 sm:block sm:text-right shrink-0">
                           <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(r.price)}</div>
+                          <Usdt idr={r.price} className="block" />
                           <div className="text-[11px] text-slate-500 tabular-nums">{(r.sold ?? 0).toLocaleString("id-ID")} terjual</div>
                         </div>
                       </div>

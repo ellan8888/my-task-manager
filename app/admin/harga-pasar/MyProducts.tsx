@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import { useToast } from "@/app/components/ToastProvider";
 import { fmtRange, type Specs } from "@/lib/marketMatch";
+import { fmtUsdt, toUsdt, Usdt, useRate, type Rate } from "./usdt";
 
 type Product = {
   product_id: number;
@@ -43,6 +44,11 @@ type Listing = {
 };
 type Watch = { our_product_id: number; competitor_id: number; added_by: string | null; created_at: string };
 type Cand = [number, number, string[]];
+export type Cost = { product_id: number; amount: number; currency: "IDR" | "USDT"; note?: string | null; updated_by?: string | null; updated_at?: string };
+
+/** Harga modal dalam Rupiah (modal USDT dihitung dengan kurs saat ini). */
+const costIdr = (c: Cost | undefined, rate: Rate | null) =>
+  !c ? null : c.currency === "IDR" ? Number(c.amount) : rate ? Number(c.amount) * rate.idr : null;
 
 const GAME_LABEL: Record<string, string> = {
   "break-and-steal-an-egg": "Break and Steal an Egg",
@@ -115,6 +121,7 @@ function PriceLadder({ ours, points, size }: { ours: number | null; points: Poin
             <div className="absolute left-1/2 top-0 -translate-x-1/2 text-center whitespace-nowrap">
               <div className="text-[11px] text-cyan-700 dark:text-cyan-400 font-semibold leading-none">Kita</div>
               <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(ours)}</div>
+              <Usdt idr={ours} className="block" />
             </div>
           </>
         )}
@@ -264,6 +271,8 @@ export default function MyProducts() {
   const [manualLink, setManualLink] = useState("");
   const [manualBusy, setManualBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [costs, setCosts] = useState<Map<number, Cost>>(new Map());
+  const { rate } = useRate();
   const topRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -274,6 +283,7 @@ export default function MyProducts() {
       setListings(res.listings || []);
       setWatches(res.watches || []);
       setCandidates(res.candidates || {});
+      setCosts(new Map(((res.costs || []) as Cost[]).map((c) => [Number(c.product_id), { ...c, amount: Number(c.amount) }])));
       setLoadedAt(Date.now());
       setError("");
     } catch (e) {
@@ -462,6 +472,11 @@ export default function MyProducts() {
     } else advice = { tone: "cheapest", text: "Kita termurah dengan selisih tipis dari pesaing." };
   }
 
+  const curCost = current ? costIdr(costs.get(current.product_id), rate) : null;
+  if (advice && curCost != null && current && cur?.cheapest != null && cur.cheapest - UNDERCUT < curCost && current.price != null && current.price > cur.cheapest) {
+    advice = { ...advice, text: advice.text + ` Hati-hati: harga itu di bawah modal (${rp(Math.round(curCost))}).` };
+  }
+
   return (
     <div ref={topRef} className="space-y-5 scroll-mt-4">
       {/* Ringkasan posisi harga — sekaligus filter */}
@@ -555,6 +570,7 @@ export default function MyProducts() {
                         </div>
                         <div className="text-right shrink-0">
                           <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(p.price)}</div>
+                          <Usdt idr={p.price} className="block" />
                           <div className="text-[11px] text-slate-500 tabular-nums">stok {p.stock}</div>
                         </div>
                       </div>
@@ -574,6 +590,7 @@ export default function MyProducts() {
                           <span className="text-slate-500">{rel ? `${rel} kandidat menunggu dipilih` : "Belum ada pesaing"}</span>
                         )}
                         {s.comps.length > 0 && <span className="text-slate-400">{s.comps.length} dipantau</span>}
+                        <MarginNote price={p.price} cost={costIdr(costs.get(p.product_id), rate)} />
                         {s.banner > 0 && (
                           <span className="text-amber-600 dark:text-amber-400 font-semibold">
                             <i className="fa-solid fa-image mr-1"></i>banner berubah
@@ -665,6 +682,22 @@ export default function MyProducts() {
                     </div>
                   </div>
                 )}
+
+                <CostEditor
+                  key={current.product_id}
+                  productId={current.product_id}
+                  price={current.price}
+                  cheapest={cur.cheapest}
+                  cost={costs.get(current.product_id)}
+                  onSaved={(c) =>
+                    setCosts((m) => {
+                      const n = new Map(m);
+                      if (c) n.set(current.product_id, c);
+                      else n.delete(current.product_id);
+                      return n;
+                    })
+                  }
+                />
               </div>
             </section>
 
@@ -706,6 +739,7 @@ export default function MyProducts() {
                                 </div>
                                 <div className="flex items-baseline gap-2 sm:block sm:text-right shrink-0">
                                   <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(l.price)}</div>
+                                  <Usdt idr={l.price} className="block" />
                                   {diff != null && !off && (
                                     <div className={`text-[11px] font-semibold tabular-nums ${diff > 0 ? "text-rose-600 dark:text-rose-400" : diff < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500"}`}>
                                       {diff > 0 ? `${rp(diff)} lebih murah` : diff < 0 ? `${rp(-diff)} lebih mahal` : "sama dengan kita"}
@@ -833,6 +867,7 @@ export default function MyProducts() {
                         <div className="flex items-center gap-3 w-full pl-[4.75rem] sm:pl-0 sm:w-auto sm:contents">
                         <div className="sm:text-right shrink-0 sm:min-w-[6.5rem] mr-auto sm:mr-0">
                           <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(l.price)}</div>
+                          <Usdt idr={l.price} className="block" />
                           {diff != null && diff !== 0 && (
                             <div className={`text-[11px] tabular-nums whitespace-nowrap ${diff > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-500"}`}>
                               {diff > 0 ? `${rp(diff)} di bawah kita` : `${rp(-diff)} di atas kita`}
@@ -861,6 +896,151 @@ export default function MyProducts() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Harga modal & untung ────────────────────────────────────────────────
+function MarginNote({ price, cost }: { price: number | null; cost: number | null }) {
+  if (price == null || cost == null) return null;
+  const m = price - cost;
+  return (
+    <span className={`font-semibold tabular-nums ${m < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+      {m < 0 ? "rugi " : "untung "}
+      {rp(Math.round(Math.abs(m)))}
+    </span>
+  );
+}
+
+function CostEditor({
+  productId,
+  price,
+  cheapest,
+  cost,
+  onSaved,
+}: {
+  productId: number;
+  price: number | null;
+  cheapest: number | null;
+  cost: Cost | undefined;
+  onSaved: (c: Cost | null) => void;
+}) {
+  const toast = useToast();
+  const { rate } = useRate();
+  const [currency, setCurrency] = useState<"IDR" | "USDT">(cost?.currency || "IDR");
+  const [amount, setAmount] = useState(cost ? String(cost.amount).replace(".", ",") : "");
+  const [saving, setSaving] = useState(false);
+
+  const num = Number(amount.replace(/\./g, currency === "IDR" ? "" : ".").replace(",", "."));
+  const typed = amount.trim() !== "" && Number.isFinite(num) && num >= 0;
+  const draft: Cost | undefined = typed ? { product_id: productId, amount: num, currency } : undefined;
+  const idr = costIdr(draft, rate);
+  const dirty = !cost ? typed : !typed || cost.currency !== currency || Number(cost.amount) !== num;
+
+  const save = async (clear = false) => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/market/cost", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: productId, amount: clear ? null : num, currency }),
+      }).then((r) => r.json());
+      if (!res.success) throw new Error(res.message || "Harga modal belum tersimpan");
+      onSaved(res.cost ? { ...res.cost, amount: Number(res.cost.amount) } : null);
+      if (clear) setAmount("");
+      toast.success(clear ? "Harga modal dihapus" : "Harga modal disimpan");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const margin = price != null && idr != null ? price - idr : null;
+  const atCheapest = cheapest != null && idr != null ? cheapest - UNDERCUT - idr : null;
+  const tone = (v: number) => (v < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-700 dark:text-emerald-400");
+
+  return (
+    <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={`cost-${productId}`} className="text-sm font-semibold text-slate-800 dark:text-slate-200 mr-1">
+          Harga modal
+        </label>
+        <div className="relative">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">{currency === "IDR" ? "Rp" : "USDT"}</span>
+          <input
+            id={`cost-${productId}`}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+            onKeyDown={(e) => e.key === "Enter" && typed && dirty && save()}
+            placeholder={currency === "IDR" ? "mis. 5000" : "mis. 0,35"}
+            className={`w-40 ${currency === "IDR" ? "pl-9" : "pl-14"} pr-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-cyan-500`}
+          />
+        </div>
+        <Segmented value={currency} onChange={setCurrency} options={[["IDR", "Rupiah"], ["USDT", "USDT"]]} />
+        <button
+          onClick={() => save()}
+          disabled={saving || !typed || !dirty}
+          className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold disabled:opacity-40"
+        >
+          {saving ? <i className="fa-solid fa-spinner fa-spin"></i> : "Simpan"}
+        </button>
+        {cost && (
+          <button onClick={() => save(true)} disabled={saving} className="text-xs font-semibold text-slate-500 hover:text-rose-600">
+            Hapus
+          </button>
+        )}
+      </div>
+
+      {idr != null && draft ? (
+        <dl className="mt-3 grid sm:grid-cols-3 gap-3 text-sm">
+          <div>
+            <dt className="text-xs text-slate-500">Modal per item</dt>
+            <dd className="font-bold tabular-nums text-slate-900 dark:text-white">{rp(Math.round(idr))}</dd>
+            <dd className="text-[11px] text-teal-700 dark:text-teal-400 tabular-nums">
+              {currency === "IDR" ? (rate ? `≈ ${fmtUsdt(toUsdt(idr, rate)!)}` : "") : `${fmtUsdt(num)} × kurs sekarang`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Untung di harga sekarang</dt>
+            {margin != null ? (
+              <>
+                <dd className={`font-bold tabular-nums ${tone(margin)}`}>
+                  {margin < 0 ? "−" : ""}
+                  {rp(Math.round(Math.abs(margin)))}
+                  {idr > 0 && <span className="text-xs font-semibold"> ({Math.round((margin / idr) * 100)}%)</span>}
+                </dd>
+                <dd className="text-[11px] text-teal-700 dark:text-teal-400 tabular-nums">{rate ? `≈ ${margin < 0 ? "−" : ""}${fmtUsdt(Math.abs(margin) / rate.idr)}` : ""}</dd>
+              </>
+            ) : (
+              <dd className="text-slate-500">Harga jual belum terbaca</dd>
+            )}
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Kalau jadi termurah{cheapest != null ? ` (${rp(cheapest - UNDERCUT)})` : ""}</dt>
+            {atCheapest != null ? (
+              <dd className={`font-bold tabular-nums ${tone(atCheapest)}`}>
+                {atCheapest < 0 ? "rugi " : "untung "}
+                {rp(Math.round(Math.abs(atCheapest)))}
+              </dd>
+            ) : (
+              <dd className="text-slate-500">Belum ada pesaing aktif</dd>
+            )}
+          </div>
+        </dl>
+      ) : (
+        <p className="mt-2 text-xs text-slate-500">
+          {typed && currency === "USDT" && !rate
+            ? "Menunggu kurs USDT untuk menghitung modal dalam Rupiah."
+            : "Isi harga ambil barang untuk melihat untung per item. Bisa dalam Rupiah atau USDT."}
+        </p>
+      )}
+      <p className="mt-2 text-[11px] text-slate-400">
+        Untung dihitung sebelum potongan Itemku.
+        {currency === "USDT" && " Modal USDT diubah ke Rupiah dengan kurs real-time, jadi untungnya ikut naik turun dengan kurs."}
+        {cost?.updated_by && ` Terakhir diubah ${cost.updated_by}${cost.updated_at ? `, ${new Date(cost.updated_at).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}` : ""}.`}
+      </p>
     </div>
   );
 }
