@@ -92,9 +92,22 @@ const FEE_LABEL = `${Math.round(ITEM_FEE * 100)}%`;
 const costIdr = (c: Cost | undefined, rate: Rate | null) =>
   !c ? null : c.currency === "IDR" ? Number(c.amount) : rate ? Number(c.amount) * rate.idr : null;
 
+type Own = {
+  product_id: number;
+  game_id: number;
+  name: string | null;
+  type_name: string | null;
+  price: number | null;
+  stock: number | null;
+  sold: number | null;
+  item_info_name: string | null;
+  median_price: number | null;
+};
 type Data = {
   game: string;
-  games: MarketGame[];
+  games: (MarketGame & { own_items?: number })[];
+  own: Own[];
+  own_synced_at: string | null;
   rules: Rule[];
   listings: Listing[];
   changes: Change[];
@@ -159,12 +172,30 @@ function MarketInner() {
   }, [load]);
 
   const groups = useMemo(() => {
+    // dagangan kita (Tokoku) = dasar item yang dipantau; produk pesaing dikelompokkan dengan item yang sama
+    const ownIds = new Set((data?.own || []).map((o) => Number(o.product_id)));
+    const listings = (data?.listings || []).map((l) => (ownIds.has(Number(l.product_id)) && !l.is_own ? { ...l, is_own: true } : l));
+    const byId = new Map(listings.map((l) => [Number(l.product_id), l]));
     const m = new Map<string, Listing[]>();
-    for (const l of data?.listings || []) {
+    for (const l of listings) {
       const k = keyOf(l);
       if (!m.has(k)) m.set(k, []);
       m.get(k)!.push(l);
     }
+    const mineOf = new Map<string, Own[]>();
+    const ownLabel = new Map<string, string>();
+    for (const o of data?.own || []) {
+      const l = byId.get(Number(o.product_id));
+      let k = l ? keyOf(l) : "lain";
+      if (k === "lain") {
+        k = `own:${o.product_id}`;
+        if (!m.has(k)) m.set(k, l ? [l] : []);
+        ownLabel.set(k, o.name || "Produk kita");
+      }
+      if (!mineOf.has(k)) mineOf.set(k, []);
+      mineOf.get(k)!.push(o);
+    }
+    if (m.has("lain")) m.set("lain", m.get("lain")!.filter((l) => !ownIds.has(Number(l.product_id))));
     const out = [...m.entries()].map(([k, rows]) => {
       rows.sort((a, b) => (a.unit_price ?? Infinity) - (b.unit_price ?? Infinity));
       const ours = rows.filter((r) => r.is_own);
@@ -173,15 +204,16 @@ function MarketInner() {
       const cheapest = others[0] || null;
       const rank = ourBest === null ? null : others.filter((r) => (r.unit_price ?? Infinity) < ourBest).length + 1;
       const topSeller = [...rows].sort((a, b) => (b.sold_24h ?? 0) - (a.sold_24h ?? 0))[0];
-      const label = rows.find((r) => r.item_label)?.item_label || legacyLabel(k);
-      const unit = rows.find((r) => r.unit_label)?.unit_label || legacyUnit(k);
+      const label = ownLabel.get(k) || rows.find((r) => r.item_label)?.item_label || legacyLabel(k);
+      const unit = rows.find((r) => r.unit_label)?.unit_label || (k.startsWith("own:") ? "per produk" : legacyUnit(k));
       const sold24 = rows.reduce((a, r) => a + (r.sold_24h ?? 0), 0);
-      return { k, rows, ours, ourBest, cheapest, rank, total: others.length + (ours.length ? 1 : 0), topSeller, label, unit, sold24 };
+      const mine = mineOf.get(k) || [];
+      return { k, rows, ours, mine, ourBest, cheapest, rank, total: others.length + (ours.length ? 1 : 0), topSeller, label, unit, sold24 };
     });
     // urutan: yang kita jual dulu, lalu paling laku 24 jam, lalu nama
     out.sort(
       (a, b) =>
-        Number(!!b.ours.length) - Number(!!a.ours.length) ||
+        Number(!!(b.mine.length || b.ours.length)) - Number(!!(a.mine.length || a.ours.length)) ||
         Number(a.k === "lain") - Number(b.k === "lain") ||
         b.sold24 - a.sold24 ||
         a.label.localeCompare(b.label),
@@ -196,7 +228,7 @@ function MarketInner() {
   const shown = groups.filter(
     (g) =>
       g.k !== "lain" &&
-      (!onlyOurs || g.ours.length) &&
+      (!onlyOurs || g.ours.length || g.mine.length) &&
       (!term || g.label.toLowerCase().includes(term) || g.rows.some((r) => (r.shop || "").toLowerCase().includes(term))),
   );
   const unknownCount = data.listings.filter((l) => keyOf(l) === "lain").length;
@@ -206,27 +238,7 @@ function MarketInner() {
     <div className="space-y-4">
       {/* pilihan game */}
       <div className="flex flex-wrap items-center gap-3 justify-between">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game">
-          {data.games.map((g) => (
-            <button
-              key={g.game}
-              role="tab"
-              aria-selected={g.game === data.game}
-              onClick={() => pickGame(g.game)}
-              className={`press px-4 py-2 rounded-xl text-sm font-bold border transition flex items-center gap-2 ${
-                g.game === data.game
-                  ? "bg-violet-600 border-violet-600 text-white shadow-md shadow-violet-600/30"
-                  : "bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-violet-400"
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${!g.enabled ? "bg-slate-400" : g.status?.error ? "bg-rose-500" : g.status?.at ? "bg-emerald-500" : "bg-amber-400"}`}
-                aria-hidden
-              ></span>
-              {g.name}
-            </button>
-          ))}
-        </div>
+        <GamePicker games={data.games} game={data.game} onPick={pickGame} />
         <button
           onClick={() => setShowSettings((v) => !v)}
           aria-expanded={showSettings}
@@ -269,7 +281,7 @@ function MarketInner() {
         <SearchInput value={q} onChange={setQ} placeholder="Cari item atau toko…" />
       </div>
       <p className="text-xs text-slate-500 -mt-2">
-        Hanya produk yang sudah terjual · dibaca {data.scanned_at ? when(data.scanned_at, now) : "-"} · {curGame?.name || data.game}
+        {curGame?.scan_mode === "search" ? "Penjual item yang kita jual" : "Hanya produk yang sudah terjual"} · dibaca {data.scanned_at ? when(data.scanned_at, now) : "-"} · {curGame?.name || data.game}
         {curGame?.status?.error ? <span className="text-rose-600 dark:text-rose-400"> · {curGame.status.error}</span> : null}
       </p>
       <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3">
@@ -304,7 +316,12 @@ function MarketInner() {
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {shown.map((g) => {
-          const diff = g.ourBest !== null && g.cheapest?.unit_price != null ? g.ourBest - g.cheapest.unit_price : null;
+          const ourPrice =
+            g.ourBest ?? g.mine.reduce<number | null>((a, o) => (o.price != null && (a === null || o.price < a) ? Number(o.price) : a), null);
+          const diff = ourPrice !== null && g.cheapest?.unit_price != null ? ourPrice - g.cheapest.unit_price : null;
+          const stockSrc = g.mine.length ? g.mine : g.ours;
+          const hasStock = stockSrc.some((o) => o.stock !== null && o.stock !== undefined);
+          const stockSum = stockSrc.reduce((a, o) => a + (o.stock ?? 0), 0);
           const expanded = open === g.k;
           const rows = expanded ? g.rows : g.rows.slice(0, 6);
           return (
@@ -316,15 +333,21 @@ function MarketInner() {
                     {g.label}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">Harga {g.unit} · {g.rows.length} produk laku · bersih = setelah pajak {FEE_LABEL}</p>
+                  {g.mine.length > 0 && !g.k.startsWith("own:") && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                      Dagangan kita: {g.mine.map((o) => `${o.name}${o.sold ? ` (${o.sold} terjual)` : ""}`).join(", ")}
+                    </p>
+                  )}
                 </div>
-                {g.ourBest !== null ? (
+                {ourPrice !== null ? (
                   <div className="text-right">
                     <p className="text-[11px] font-semibold text-slate-500">Kita</p>
-                    <p className="font-black text-lg tabular-nums">{rp(g.ourBest)}</p>
-                    <Usdt idr={g.ourBest} className="block" />
+                    <p className="font-black text-lg tabular-nums">{rp(ourPrice)}</p>
+                    <Usdt idr={ourPrice} className="block" />
                     <p className="text-[11px] text-slate-500 tabular-nums">
-                      bersih <b className="text-slate-700 dark:text-slate-200">{rp(net(g.ourBest))}</b>
+                      bersih <b className="text-slate-700 dark:text-slate-200">{rp(net(ourPrice))}</b>
                     </p>
+                    {g.rank !== null && (
                     <p
                       className={`text-[11px] font-bold ${
                         g.rank === 1 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
@@ -333,12 +356,10 @@ function MarketInner() {
                       {g.rank === 1 ? "termurah" : `urutan ${g.rank} dari ${g.total}`}
                       {diff !== null && diff > 0 ? ` · +${rp(diff)} dari termurah` : ""}
                     </p>
-                    {g.ours.some((o) => o.stock !== null && o.stock !== undefined) ? (
+                    )}
+                    {hasStock ? (
                       <p className="text-[11px] text-slate-500">
-                        stok{" "}
-                        <b className={g.ours.reduce((a, o) => a + (o.stock ?? 0), 0) === 0 ? "text-rose-600 dark:text-rose-400" : ""}>
-                          {g.ours.reduce((a, o) => a + (o.stock ?? 0), 0).toLocaleString("id-ID")}
-                        </b>
+                        stok <b className={stockSum === 0 ? "text-rose-600 dark:text-rose-400" : ""}>{stockSum.toLocaleString("id-ID")}</b>
                       </p>
                     ) : null}
                   </div>
@@ -353,13 +374,13 @@ function MarketInner() {
                   {rp(g.topSeller.unit_price)})
                 </p>
               ) : null}
-              {g.ours.length > 0 && (
+              {(g.ours.length > 0 || g.mine.length > 0) && (
                 <ItemCost
                   key={g.k}
                   game={data.game}
                   itemKey={g.k}
                   unit={g.unit}
-                  ours={g.ourBest}
+                  ours={ourPrice}
                   cheapest={g.cheapest?.unit_price ?? null}
                   cost={costs.get(g.k)}
                   onSaved={(c) =>
@@ -372,6 +393,14 @@ function MarketInner() {
                   }
                 />
               )}
+              {g.rows.filter((r) => !r.is_own).length === 0 && (
+                <p className="mt-3 text-xs text-slate-500">
+                  {g.k.startsWith("own:")
+                    ? "Pesaing untuk produk ini belum dikenali. Buka Atur pasar → Belum dikenali, lalu buat aturan dengan nama item ini."
+                    : "Belum ada toko lain yang menjual item ini (yang sudah laku)."}
+                </p>
+              )}
+              {g.rows.length > 0 && (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -449,6 +478,7 @@ function MarketInner() {
                   </tbody>
                 </table>
               </div>
+              )}
               {g.rows.length > 6 && (
                 <button onClick={() => setOpen(expanded ? null : g.k)} className="mt-2 text-xs font-bold text-violet-600 dark:text-violet-400">
                   {expanded ? "Tampilkan lebih sedikit" : `Tampilkan semua (${g.rows.length})`}
@@ -490,6 +520,71 @@ function MarketInner() {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Pilih game (bisa dicari; game dengan dagangan Item kita di atas) ─────────
+function GamePicker({ games, game, onPick }: { games: (MarketGame & { own_items?: number })[]; game: string; onPick: (g: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const cur = games.find((g) => g.game === game);
+  const list = [...games]
+    .sort((a, b) => (b.own_items || 0) - (a.own_items || 0) || a.sort - b.sort || a.name.localeCompare(b.name))
+    .filter((g) => !q.trim() || g.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const dot = (g: MarketGame) =>
+    !g.enabled ? "bg-slate-400" : g.status?.error ? "bg-rose-500" : g.status?.at ? "bg-emerald-500" : "bg-amber-400";
+  return (
+    <div className="relative" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="press flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 hover:border-violet-400 text-sm font-bold text-slate-800 dark:text-slate-100 min-w-[240px]"
+      >
+        <i className="fa-solid fa-gamepad text-violet-500"></i>
+        {cur && <span className={`w-2 h-2 rounded-full ${dot(cur)}`} aria-hidden></span>}
+        <span className="truncate">{cur?.name || "Pilih game"}</span>
+        {cur?.own_items ? <span className="text-[11px] font-semibold text-slate-500">{cur.own_items} item kita</span> : null}
+        <i className={`fa-solid fa-chevron-down ml-auto text-xs transition-transform ${open ? "rotate-180" : ""}`}></i>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden></div>
+          <div className="absolute z-40 mt-2 w-[320px] max-w-[90vw] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-2">
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Cari game…"
+              className="w-full bg-slate-50 dark:bg-slate-950 text-sm rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-800 focus:outline-none focus:border-violet-500"
+            />
+            <ul role="listbox" className="mt-2 max-h-72 overflow-y-auto">
+              {list.map((g) => (
+                <li key={g.game}>
+                  <button
+                    role="option"
+                    aria-selected={g.game === game}
+                    onClick={() => {
+                      onPick(g.game);
+                      setOpen(false);
+                      setQ("");
+                    }}
+                    className={`w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm ${
+                      g.game === game ? "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-200 font-semibold" : "hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dot(g)}`} aria-hidden></span>
+                    <span className="truncate flex-1">{g.name}</span>
+                    <span className="text-[11px] text-slate-500 shrink-0">{g.own_items ? `${g.own_items} item kita` : "belum ada item kita"}</span>
+                  </button>
+                </li>
+              ))}
+              {list.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Tidak ada game “{q}”. Tambahkan lewat Atur pasar.</li>}
+            </ul>
+          </div>
+        </>
+      )}
     </div>
   );
 }

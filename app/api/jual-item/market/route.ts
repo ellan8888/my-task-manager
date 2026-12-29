@@ -2,6 +2,7 @@
 //   GET ?game=<slug> (kosong = game pertama di daftar) → { game, games, rules, listings, changes, scanned_at, costs }
 //   games   : semua game yang dipantau (item_market_games) + status scan terakhir
 //   rules   : aturan pengelompokan buatan sendiri untuk game ini
+//   own     : dagangan kita berjenis Item di game ini (dari Tokoku, dibaca bot tiap 10 menit) — dasar item yang dipantau
 //   listings: produk aktif yang sudah terjual (jenis item + harga per satuan + terjual 24 jam + perubahan terakhir)
 //   changes : perubahan harga terbaru (naik / turun) semua toko
 //   costs   : harga modal per jenis item (item_cost) — per satuan yang sama dengan unit_price
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
   if (!isSuperadmin(s)) return NextResponse.json({ success: false, message: "Khusus superadmin" }, { status: 403 });
   const { data: games } = await supabaseAdmin
     .from("item_market_games")
-    .select("game, name, url, enabled, classifier, interval_min, sort, status, updated_at")
+    .select("game, name, url, enabled, classifier, scan_mode, interval_min, sort, status, updated_at, itemku_game_id")
     .order("sort", { ascending: true })
     .order("name", { ascending: true });
   const want = new URL(req.url).searchParams.get("game");
@@ -30,6 +31,7 @@ export async function GET(req: Request) {
     want ||
     "chop-a-tree-and-grow-an-egg";
 
+  const curGame = (games || []).find((g) => g.game === game);
   const { data: rows, error } = await supabaseAdmin
     .from("item_market")
     .select(
@@ -37,7 +39,7 @@ export async function GET(req: Request) {
     )
     .eq("game", game)
     .eq("active", true)
-    .or("sold.gt.0,is_own.eq.true")
+    .or(curGame?.scan_mode === "search" ? "active.eq.true" : "sold.gt.0,is_own.eq.true")
     .order("unit_price", { ascending: true, nullsFirst: false })
     .limit(600);
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
@@ -115,6 +117,18 @@ export async function GET(req: Request) {
     });
 
   const scanned = (rows || []).reduce<string | null>((a, r) => (!a || r.last_seen > a ? r.last_seen : a), null);
+  // dagangan kita (semua game) → jumlah item per game + dagangan game ini
+  const { data: ownAll } = await supabaseAdmin
+    .from("item_own_products")
+    .select("product_id, game_id, game_name, name, type_name, price, stock, sold, item_info_id, item_info_name, median_price, updated_at")
+    .eq("active", true)
+    .limit(3000);
+  const ownItems = (ownAll || []).filter((o) => /^item\b/i.test(String(o.type_name || "").trim()));
+  const ownCount = new Map<number, number>();
+  for (const o of ownItems) ownCount.set(o.game_id, (ownCount.get(o.game_id) || 0) + 1);
+  const curGid = curGame?.itemku_game_id ?? null;
+  const own = curGid ? ownItems.filter((o) => o.game_id === curGid) : [];
+
   const [{ data: costs }, { data: rules }] = await Promise.all([
     supabaseAdmin.from("item_cost").select("item_key, amount, currency, updated_by, updated_at").eq("game", game),
     supabaseAdmin
@@ -127,7 +141,9 @@ export async function GET(req: Request) {
   return NextResponse.json({
     success: true,
     game,
-    games: games || [],
+    games: (games || []).map((g) => ({ ...g, own_items: g.itemku_game_id ? ownCount.get(g.itemku_game_id) || 0 : 0 })),
+    own,
+    own_synced_at: (ownAll || []).reduce<string | null>((a, o) => (!a || o.updated_at > a ? o.updated_at : a), null),
     rules: rules || [],
     listings,
     changes,

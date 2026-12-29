@@ -24,6 +24,7 @@ export type MarketGame = {
   url: string | null;
   enabled: boolean;
   classifier: "chop" | "apl" | "rules";
+  scan_mode: "category" | "search";
   interval_min: number;
   sort: number;
   status: GameStatus;
@@ -44,6 +45,11 @@ const CLASSIFIERS: [MarketGame["classifier"], string, string][] = [
   ["rules", "Aturan sendiri", "Hanya aturan di bawah. Cocok untuk game baru."],
   ["apl", "Katalog Anime Pixel Legends", "Hero, telur, gear (+lv) dan pet (roll, ★, shiny) dari katalog ADSI, ditambah aturan sendiri."],
   ["chop", "Data Chop a Tree", "Chocolate, P Coin, buah, buah mutasi dari data game, ditambah aturan sendiri."],
+];
+
+const SCAN_MODES: [MarketGame["scan_mode"], string, string][] = [
+  ["search", "Cari per item yang kita jual", "Tiap nama dagangan Item kita dicari di kategori (seperti kolom cari Itemku). Cepat, fokus ke pesaing item kita."],
+  ["category", "Seluruh kategori sampai halaman terakhir", "Semua produk di kategori dibaca. Cocok untuk item yang dijual per jumlah (Chocolate, P Coin) atau untuk melihat pasar."],
 ];
 
 const rp = (n: number | null | undefined) => (n == null ? "-" : "Rp" + Math.round(n).toLocaleString("id-ID"));
@@ -316,7 +322,8 @@ function GameRow({
           <GameStatusLine g={g} />
         </p>
         <p className="text-[11px] text-slate-400 truncate">
-          {CLASSIFIERS.find((c) => c[0] === g.classifier)?.[1]} · tiap {g.interval_min} mnt ·{" "}
+          {g.scan_mode === "search" ? "cari per item kita" : "seluruh kategori"} · {CLASSIFIERS.find((c) => c[0] === g.classifier)?.[1]} · tiap{" "}
+          {g.interval_min} mnt ·{" "}
           {g.url || g.status?.url_found || "link dicari otomatis dari nama"}
         </p>
       </button>
@@ -348,6 +355,7 @@ function GameForm({
   const [name, setName] = useState(initial?.name || "");
   const [url, setUrl] = useState(initial?.url || "");
   const [classifier, setClassifier] = useState<MarketGame["classifier"]>(initial?.classifier || "rules");
+  const [scanMode, setScanMode] = useState<MarketGame["scan_mode"]>(initial?.scan_mode || "search");
   const [interval, setInterval_] = useState(String(initial?.interval_min ?? 10));
   return (
     <div className="mt-3 rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/40 dark:bg-violet-500/5 p-3 space-y-3">
@@ -377,6 +385,17 @@ function GameForm({
           <span className="block font-normal text-slate-500">{CLASSIFIERS.find((c) => c[0] === classifier)?.[2]}</span>
         </label>
         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <span>Cara membaca pesaing</span>
+          <select value={scanMode} onChange={(e) => setScanMode(e.target.value as MarketGame["scan_mode"])} className={input}>
+            {SCAN_MODES.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <span className="block font-normal text-slate-500">{SCAN_MODES.find((c) => c[0] === scanMode)?.[2]}</span>
+        </label>
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
           <span>Baca ulang tiap (menit)</span>
           <input type="number" min={5} max={1440} value={interval} onChange={(e) => setInterval_(e.target.value)} className={input} />
         </label>
@@ -387,7 +406,7 @@ function GameForm({
       <div className="flex gap-2">
         <button
           disabled={busy || !name.trim()}
-          onClick={() => onSave({ name: name.trim(), url: url.trim(), classifier, interval_min: Number(interval) || 10 })}
+          onClick={() => onSave({ name: name.trim(), url: url.trim(), classifier, scan_mode: scanMode, interval_min: Number(interval) || 10 })}
           className={`${btn} bg-violet-600 hover:bg-violet-700 text-white`}
         >
           {busy ? <i className="fa-solid fa-spinner fa-spin"></i> : initial ? "Simpan" : "Tambah"}

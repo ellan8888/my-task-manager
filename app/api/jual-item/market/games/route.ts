@@ -45,6 +45,7 @@ export async function POST(req: Request) {
   if ("url" in b) row.url = url || null;
   if (typeof b.enabled === "boolean") row.enabled = b.enabled;
   if (["chop", "apl", "rules"].includes(b.classifier)) row.classifier = b.classifier;
+  if (["category", "search"].includes(b.scan_mode)) row.scan_mode = b.scan_mode;
   if (b.interval_min != null) {
     const n = Math.round(Number(b.interval_min));
     if (!Number.isFinite(n) || n < 5 || n > 1440) return fail("Interval 5–1440 menit");
