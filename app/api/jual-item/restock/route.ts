@@ -44,7 +44,16 @@ export async function GET(req: Request) {
     cur.items++;
     games.set(o.game_id, cur);
   }
-  const gameList = [...games.values()].sort((a, b) => b.items - a.items || a.game_name.localeCompare(b.game_name));
+  // game yang dipantau di Pasar (APL, Chop, …) di depan, lalu yang item-nya paling banyak
+  const { data: watched } = await supabaseAdmin.from("item_market_games").select("itemku_game_id, sort").eq("enabled", true);
+  const rank = new Map((watched || []).filter((w) => w.itemku_game_id).map((w) => [Number(w.itemku_game_id), Number(w.sort) || 0]));
+  const gameList = [...games.values()].sort(
+    (a, b) =>
+      Number(rank.has(b.game_id)) - Number(rank.has(a.game_id)) ||
+      (rank.get(a.game_id) ?? 0) - (rank.get(b.game_id) ?? 0) ||
+      b.items - a.items ||
+      a.game_name.localeCompare(b.game_name),
+  );
   const want = Number(new URL(req.url).searchParams.get("game_id"));
   const gameId = gameList.some((x) => x.game_id === want) ? want : gameList[0]?.game_id ?? null;
 
