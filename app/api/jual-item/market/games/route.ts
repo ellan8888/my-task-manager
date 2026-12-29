@@ -48,7 +48,7 @@ export async function POST(req: Request) {
   if (["category", "search"].includes(b.scan_mode)) row.scan_mode = b.scan_mode;
   if (b.interval_min != null) {
     const n = Math.round(Number(b.interval_min));
-    if (!Number.isFinite(n) || n < 5 || n > 1440) return fail("Interval 5–1440 menit");
+    if (!Number.isFinite(n) || n < 1 || n > 1440) return fail("Interval 1–1440 menit");
     row.interval_min = n;
   }
   if (b.sort != null && Number.isFinite(Number(b.sort))) row.sort = Math.round(Number(b.sort));

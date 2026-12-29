@@ -397,7 +397,7 @@ function GameForm({
         </label>
         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
           <span>Baca ulang tiap (menit)</span>
-          <input type="number" min={5} max={1440} value={interval} onChange={(e) => setInterval_(e.target.value)} className={input} />
+          <input type="number" min={1} max={1440} value={interval} onChange={(e) => setInterval_(e.target.value)} className={input} />
         </label>
       </div>
       <p className="text-[11px] text-slate-500">
