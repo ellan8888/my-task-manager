@@ -65,6 +65,11 @@ const when = (iso: string, now: number) => {
   return `${Math.round(d / 86400)} hari lalu`;
 };
 
+/** Potongan Itemku untuk produk item (pajak 12%): pendapatan bersih = harga × 0,88. */
+const ITEM_FEE = 0.12;
+const net = (n: number | null | undefined) => (n == null ? null : n * (1 - ITEM_FEE));
+const FEE_LABEL = `${Math.round(ITEM_FEE * 100)}%`;
+
 /** Modal dalam Rupiah (modal USDT memakai kurs saat ini). */
 const costIdr = (c: Cost | undefined, rate: Rate | null) =>
   !c ? null : c.currency === "IDR" ? Number(c.amount) : rate ? Number(c.amount) * rate.idr : null;
@@ -184,13 +189,16 @@ function MarketInner() {
                     <i className={`fa-solid ${iconOf(g.k)} text-emerald-500`}></i>
                     {labelOf(g.k)}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Harga {unitOf(g.k)} · {g.rows.length} produk laku</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Harga {unitOf(g.k)} · {g.rows.length} produk laku · bersih = setelah pajak {FEE_LABEL}</p>
                 </div>
                 {g.ourBest !== null ? (
                   <div className="text-right">
                     <p className="text-[11px] font-semibold text-slate-500">Kita</p>
                     <p className="font-black text-lg tabular-nums">{rp(g.ourBest)}</p>
                     <Usdt idr={g.ourBest} className="block" />
+                    <p className="text-[11px] text-slate-500 tabular-nums">
+                      bersih <b className="text-slate-700 dark:text-slate-200">{rp(net(g.ourBest))}</b>
+                    </p>
                     <p
                       className={`text-[11px] font-bold ${
                         g.rank === 1 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
@@ -245,6 +253,9 @@ function MarketInner() {
                       <th className="font-semibold py-1.5 pr-2">Toko</th>
                       <th className="font-semibold py-1.5 pr-2 text-right">Harga produk</th>
                       <th className="font-semibold py-1.5 pr-2 text-right">Per satuan</th>
+                      <th className="font-semibold py-1.5 pr-2 text-right" title={`Setelah potongan Itemku ${FEE_LABEL}`}>
+                        Bersih
+                      </th>
                       <th className="font-semibold py-1.5 pr-2 text-right">Terjual</th>
                       <th className="font-semibold py-1.5 pr-2 text-right">Stok</th>
                       <th className="font-semibold py-1.5 text-right">Perubahan</th>
@@ -270,6 +281,10 @@ function MarketInner() {
                           <td className="py-2 pr-2 text-right font-bold tabular-nums">
                             {rp(r.unit_price)}
                             <Usdt idr={r.unit_price} className="block font-normal" />
+                          </td>
+                          <td className="py-2 pr-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            {rp(net(r.unit_price))}
+                            <Usdt idr={net(r.unit_price)} className="block" />
                           </td>
                           <td className="py-2 pr-2 text-right tabular-nums">
                             {r.sold?.toLocaleString("id-ID")}
@@ -378,8 +393,9 @@ function ItemCost({
   const typed = amount.trim() !== "" && Number.isFinite(num) && num >= 0;
   const shownCost: Cost | undefined = editing ? (typed ? { item_key: itemKey, amount: num, currency } : undefined) : cost;
   const idr = costIdr(shownCost, rate);
-  const margin = ours != null && idr != null ? ours - idr : null;
-  const atCheapest = cheapest != null && idr != null ? cheapest - idr : null;
+  // untung dihitung dari pendapatan bersih (setelah potongan Itemku)
+  const margin = ours != null && idr != null ? net(ours)! - idr : null;
+  const atCheapest = cheapest != null && idr != null ? net(cheapest)! - idr : null;
   const tone = (v: number) => (v < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400");
   const pct = (v: number) => (idr && idr > 0 ? ` (${Math.round((v / idr) * 100)}%)` : "");
 
@@ -466,7 +482,7 @@ function ItemCost({
         <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
           {margin != null && (
             <span>
-              <span className="text-slate-500">Untung di harga kita: </span>
+              <span className="text-slate-500">Untung bersih di harga kita: </span>
               <b className={`tabular-nums ${tone(margin)}`}>
                 {margin < 0 ? "rugi " : ""}
                 {rp(Math.abs(margin))}
@@ -477,7 +493,7 @@ function ItemCost({
           )}
           {atCheapest != null && (
             <span>
-              <span className="text-slate-500">Kalau samakan termurah ({rp(cheapest)}): </span>
+              <span className="text-slate-500">Kalau samakan termurah ({rp(cheapest)}, bersih {rp(net(cheapest))}): </span>
               <b className={`tabular-nums ${tone(atCheapest)}`}>
                 {atCheapest < 0 ? "rugi " : "untung "}
                 {rp(Math.abs(atCheapest))}
@@ -492,7 +508,12 @@ function ItemCost({
           </p>
         )
       )}
-      {(shownCost?.currency === "USDT") && <p className="mt-1 text-[11px] text-slate-400">Modal USDT dihitung dengan kurs real-time, untung ikut naik turun dengan kurs. Sebelum potongan Itemku.</p>}
+      {idr != null && (
+        <p className="mt-1 text-[11px] text-slate-400">
+          Untung = harga bersih setelah pajak Itemku {FEE_LABEL} dikurangi modal.
+          {shownCost?.currency === "USDT" && " Modal USDT dihitung dengan kurs real-time, jadi untung ikut naik turun dengan kurs."}
+        </p>
+      )}
     </div>
   );
 }
