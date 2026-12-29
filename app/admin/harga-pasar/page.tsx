@@ -9,7 +9,7 @@ import AdminHeader from "@/app/components/AdminHeader";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import MyProducts, { Segmented, SpecChips, Thumb } from "./MyProducts";
 import type { Specs } from "@/lib/marketMatch";
-import { RateBar, Usdt, UsdtProvider } from "./usdt";
+import { RateBar, Usdt, UsdtProvider } from "@/app/components/Usdt";
 
 type Listing = {
   product_id: number;

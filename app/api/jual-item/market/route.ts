@@ -2,6 +2,7 @@
 //   GET ?game=chop-a-tree-and-grow-an-egg → { listings, changes, scanned_at }
 //   listings: produk aktif yang sudah terjual (jenis item + harga per satuan + terjual 24 jam + perubahan terakhir)
 //   changes : perubahan harga terbaru (naik / turun) semua toko
+//   costs   : harga modal per jenis item (item_cost) — per satuan yang sama dengan unit_price
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getSession, isSuperadmin } from "@/lib/auth";
@@ -98,5 +99,6 @@ export async function GET(req: Request) {
     });
 
   const scanned = (rows || []).reduce<string | null>((a, r) => (!a || r.last_seen > a ? r.last_seen : a), null);
-  return NextResponse.json({ success: true, listings, changes, scanned_at: scanned });
+  const { data: costs } = await supabaseAdmin.from("item_cost").select("item_key, amount, currency, updated_by, updated_at").eq("game", game);
+  return NextResponse.json({ success: true, game, listings, changes, scanned_at: scanned, costs: costs || [] });
 }

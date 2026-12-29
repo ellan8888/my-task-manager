@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import { useToast } from "@/app/components/ToastProvider";
 import { fmtRange, type Specs } from "@/lib/marketMatch";
-import { fmtUsdt, toUsdt, Usdt, useRate, type Rate } from "./usdt";
+import { fmtUsdt, toUsdt, Usdt, useRate, type Rate } from "@/app/components/Usdt";
 
 type Product = {
   product_id: number;

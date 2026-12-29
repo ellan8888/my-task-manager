@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyState, FilterPill, PillTabs } from "@/app/components/ui";
 import { SkeletonList } from "@/app/components/Skeleton";
+import { useToast } from "@/app/components/ToastProvider";
+import { fmtUsdt, RateBar, Usdt, UsdtProvider, useRate, type Rate } from "@/app/components/Usdt";
 
 type Listing = {
   product_id: number;
@@ -24,6 +26,7 @@ type Listing = {
   tracked_since: string;
   last_change: { from: number | null; to: number | null; at: string } | null;
 };
+type Cost = { item_key: string; amount: number; currency: "IDR" | "USDT"; updated_by?: string | null; updated_at?: string };
 type Change = {
   product_id: number;
   shop: string | null;
@@ -62,8 +65,21 @@ const when = (iso: string, now: number) => {
   return `${Math.round(d / 86400)} hari lalu`;
 };
 
+/** Modal dalam Rupiah (modal USDT memakai kurs saat ini). */
+const costIdr = (c: Cost | undefined, rate: Rate | null) =>
+  !c ? null : c.currency === "IDR" ? Number(c.amount) : rate ? Number(c.amount) * rate.idr : null;
+
 export default function MarketView() {
-  const [data, setData] = useState<{ listings: Listing[]; changes: Change[]; scanned_at: string | null } | null>(null);
+  return (
+    <UsdtProvider>
+      <MarketInner />
+    </UsdtProvider>
+  );
+}
+
+function MarketInner() {
+  const [data, setData] = useState<{ game: string; listings: Listing[]; changes: Change[]; scanned_at: string | null; costs?: Cost[] } | null>(null);
+  const [costs, setCosts] = useState<Map<string, Cost>>(new Map());
   const [now, setNow] = useState(0);
   const [onlyOurs, setOnlyOurs] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
@@ -74,6 +90,7 @@ export default function MarketView() {
       const j = await r.json();
       if (j.success) {
         setData(j);
+        setCosts(new Map(((j.costs || []) as Cost[]).map((c) => [c.item_key, { ...c, amount: Number(c.amount) }])));
         setNow(Date.now());
       }
     } catch {
@@ -141,6 +158,9 @@ export default function MarketView() {
           Hanya produk yang sudah terjual · dibaca {data.scanned_at ? when(data.scanned_at, now) : "-"} · Chop a Tree and Grow an Egg
         </p>
       </div>
+      <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3">
+        <RateBar />
+      </div>
 
       {shown.length === 0 && (
         <EmptyState
@@ -170,6 +190,7 @@ export default function MarketView() {
                   <div className="text-right">
                     <p className="text-[11px] font-semibold text-slate-500">Kita</p>
                     <p className="font-black text-lg tabular-nums">{rp(g.ourBest)}</p>
+                    <Usdt idr={g.ourBest} className="block" />
                     <p
                       className={`text-[11px] font-bold ${
                         g.rank === 1 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
@@ -198,6 +219,25 @@ export default function MarketView() {
                   {rp(g.topSeller.unit_price)})
                 </p>
               ) : null}
+              {g.ours.length > 0 && (
+                <ItemCost
+                  key={g.k}
+                  game={data.game || "chop-a-tree-and-grow-an-egg"}
+                  itemKey={g.k}
+                  unit={unitOf(g.k)}
+                  ours={g.ourBest}
+                  cheapest={g.cheapest?.unit_price ?? null}
+                  cost={costs.get(g.k)}
+                  onSaved={(c) =>
+                    setCosts((m) => {
+                      const n = new Map(m);
+                      if (c) n.set(g.k, c);
+                      else n.delete(g.k);
+                      return n;
+                    })
+                  }
+                />
+              )}
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -227,7 +267,10 @@ export default function MarketView() {
                             {r.unit_qty && r.kind !== "fruit" && r.kind !== "mut" ? <span className="block text-[11px] text-slate-500">{r.unit_qty.toLocaleString("id-ID")}</span> : null}
                             {r.unit_qty && (r.kind === "fruit" || r.kind === "mut") && r.unit_qty > 1 ? <span className="block text-[11px] text-slate-500">{r.unit_qty} buah</span> : null}
                           </td>
-                          <td className="py-2 pr-2 text-right font-bold tabular-nums">{rp(r.unit_price)}</td>
+                          <td className="py-2 pr-2 text-right font-bold tabular-nums">
+                            {rp(r.unit_price)}
+                            <Usdt idr={r.unit_price} className="block font-normal" />
+                          </td>
                           <td className="py-2 pr-2 text-right tabular-nums">
                             {r.sold?.toLocaleString("id-ID")}
                             {r.sold_24h ? <span className="block text-[11px] text-emerald-600 dark:text-emerald-400">+{r.sold_24h} / 24 jam</span> : null}
@@ -302,6 +345,154 @@ export default function MarketView() {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Harga modal per jenis item ───────────────────────────────────────────
+function ItemCost({
+  game,
+  itemKey,
+  unit,
+  ours,
+  cheapest,
+  cost,
+  onSaved,
+}: {
+  game: string;
+  itemKey: string;
+  unit: string;
+  ours: number | null;
+  cheapest: number | null;
+  cost: Cost | undefined;
+  onSaved: (c: Cost | null) => void;
+}) {
+  const toast = useToast();
+  const { rate } = useRate();
+  const [editing, setEditing] = useState(!cost);
+  const [currency, setCurrency] = useState<"IDR" | "USDT">(cost?.currency || "IDR");
+  const [amount, setAmount] = useState(cost ? String(cost.amount).replace(".", ",") : "");
+  const [saving, setSaving] = useState(false);
+
+  const num = Number(amount.replace(/\./g, currency === "IDR" ? "" : ".").replace(",", "."));
+  const typed = amount.trim() !== "" && Number.isFinite(num) && num >= 0;
+  const shownCost: Cost | undefined = editing ? (typed ? { item_key: itemKey, amount: num, currency } : undefined) : cost;
+  const idr = costIdr(shownCost, rate);
+  const margin = ours != null && idr != null ? ours - idr : null;
+  const atCheapest = cheapest != null && idr != null ? cheapest - idr : null;
+  const tone = (v: number) => (v < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400");
+  const pct = (v: number) => (idr && idr > 0 ? ` (${Math.round((v / idr) * 100)}%)` : "");
+
+  const save = async (clear = false) => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/jual-item/cost", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ game, item_key: itemKey, amount: clear ? null : num, currency }),
+      }).then((r) => r.json());
+      if (!res.success) throw new Error(res.message || "Harga modal belum tersimpan");
+      onSaved(res.cost ? { ...res.cost, amount: Number(res.cost.amount) } : null);
+      if (clear) setAmount("");
+      setEditing(clear);
+      toast.success(clear ? "Harga modal dihapus" : "Harga modal disimpan");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 px-3 py-2.5 text-xs">
+      {editing ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={`cost-${itemKey}`} className="font-semibold text-slate-700 dark:text-slate-300">
+            Modal {unit}
+          </label>
+          <div className="relative">
+            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400">{currency === "IDR" ? "Rp" : "USDT"}</span>
+            <input
+              id={`cost-${itemKey}`}
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+              onKeyDown={(e) => e.key === "Enter" && typed && save()}
+              placeholder={currency === "IDR" ? "mis. 350" : "mis. 0,02"}
+              className={`w-32 ${currency === "IDR" ? "pl-8" : "pl-12"} pr-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 tabular-nums focus:outline-none focus:ring-2 focus:ring-violet-500`}
+            />
+          </div>
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 font-semibold">
+            {(["IDR", "USDT"] as const).map((c) => (
+              <button
+                key={c}
+                onClick={() => setCurrency(c)}
+                className={`px-2 py-1 rounded-md ${currency === c ? "bg-white dark:bg-slate-950 shadow-sm text-slate-900 dark:text-white" : "text-slate-500"}`}
+              >
+                {c === "IDR" ? "Rupiah" : "USDT"}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => save()}
+            disabled={saving || !typed}
+            className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-semibold disabled:opacity-40"
+          >
+            {saving ? <i className="fa-solid fa-spinner fa-spin"></i> : "Simpan"}
+          </button>
+          {cost && (
+            <button onClick={() => { setEditing(false); setCurrency(cost.currency); setAmount(String(cost.amount).replace(".", ",")); }} className="font-semibold text-slate-500">
+              Batal
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-slate-500">Modal {unit}</span>
+          <b className="tabular-nums text-slate-800 dark:text-slate-100">{idr != null ? rp(idr) : "…"}</b>
+          <span className="text-teal-700 dark:text-teal-400 tabular-nums">
+            {cost?.currency === "USDT" ? `(${fmtUsdt(Number(cost.amount))})` : idr != null && rate ? `≈ ${fmtUsdt(idr / rate.idr)}` : ""}
+          </span>
+          <button onClick={() => setEditing(true)} className="ml-auto font-semibold text-violet-600 dark:text-violet-400">
+            Ubah
+          </button>
+          <button onClick={() => save(true)} disabled={saving} className="font-semibold text-slate-400 hover:text-rose-600">
+            Hapus
+          </button>
+        </div>
+      )}
+
+      {idr != null ? (
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          {margin != null && (
+            <span>
+              <span className="text-slate-500">Untung di harga kita: </span>
+              <b className={`tabular-nums ${tone(margin)}`}>
+                {margin < 0 ? "rugi " : ""}
+                {rp(Math.abs(margin))}
+                {pct(margin)}
+              </b>
+              {rate && <span className="text-teal-700 dark:text-teal-400 tabular-nums"> ≈ {margin < 0 ? "−" : ""}{fmtUsdt(Math.abs(margin) / rate.idr)}</span>}
+            </span>
+          )}
+          {atCheapest != null && (
+            <span>
+              <span className="text-slate-500">Kalau samakan termurah ({rp(cheapest)}): </span>
+              <b className={`tabular-nums ${tone(atCheapest)}`}>
+                {atCheapest < 0 ? "rugi " : "untung "}
+                {rp(Math.abs(atCheapest))}
+              </b>
+            </span>
+          )}
+        </div>
+      ) : (
+        editing && (
+          <p className="mt-1.5 text-slate-500">
+            {typed && currency === "USDT" && !rate ? "Menunggu kurs USDT." : "Isi harga ambil barang untuk melihat untung. Bisa Rupiah atau USDT."}
+          </p>
+        )
+      )}
+      {(shownCost?.currency === "USDT") && <p className="mt-1 text-[11px] text-slate-400">Modal USDT dihitung dengan kurs real-time, untung ikut naik turun dengan kurs. Sebelum potongan Itemku.</p>}
     </div>
   );
 }
