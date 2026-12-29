@@ -8,6 +8,8 @@ import { EmptyState, FilterPill, PillTabs, SearchInput } from "@/app/components/
 import MarketSettings, { type MarketGame, type Rule } from "./MarketSettings";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { useToast } from "@/app/components/ToastProvider";
+import { useOrdersChanged } from "@/app/hooks/useOrdersChanged";
+import { ITEM_MARKET_CHANGED_TOPIC } from "@/lib/publicOrder";
 import { fmtUsdt, RateBar, Usdt, UsdtProvider, useRate, type Rate } from "@/app/components/Usdt";
 
 type Listing = {
@@ -166,12 +168,14 @@ function MarketInner() {
 
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const t = setInterval(load, 60_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
+    return () => clearTimeout(first);
   }, [load]);
+
+  // Harga/stok berubah → langsung dimuat ulang (sinyal realtime, sql/054); cadangan tiap 60 dtk.
+  // Tab tersembunyi dilewati: datanya dimuat saat tab dibuka lagi.
+  useOrdersChanged(() => {
+    if (document.visibilityState === "visible") load();
+  }, { topic: ITEM_MARKET_CHANGED_TOPIC });
 
   const groups = useMemo(() => {
     // dagangan kita (Tokoku) = dasar item yang dipantau; produk pesaing dikelompokkan dengan item yang sama

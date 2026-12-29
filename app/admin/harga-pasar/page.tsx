@@ -9,6 +9,9 @@ import AdminHeader from "@/app/components/AdminHeader";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import MyProducts, { Segmented, SpecChips, Thumb } from "./MyProducts";
 import type { Specs } from "@/lib/marketMatch";
+import { LiveStatus, PriceMove, usePriceMoves, type LiveInfo } from "./live";
+import { useOrdersChanged } from "@/app/hooks/useOrdersChanged";
+import { MARKET_CHANGED_TOPIC } from "@/lib/publicOrder";
 import { RateBar, Usdt, UsdtProvider } from "@/app/components/Usdt";
 
 type Listing = {
@@ -42,6 +45,15 @@ const hasSpecs = (s: Specs | null) => !!s && !!(s.income || s.speed || s.max);
 
 export default function HargaPasarPage() {
   const [tab, setTab] = useState<"mine" | "all">("mine");
+  const [tick, setTick] = useState(0);
+  const [live, setLive] = useState<LiveInfo | null>(null);
+
+  // Harga berubah → kedua tab memuat ulang datanya (sinyal realtime, sql/054); cadangan tiap 60 dtk.
+  // Langganan di sini, bukan di tiap tab, supaya channel tidak putus-sambung saat pindah tab.
+  useOrdersChanged(() => {
+    if (document.visibilityState === "visible") setTick((n) => n + 1);
+  }, { topic: MARKET_CHANGED_TOPIC });
+
   return (
     <UsdtProvider>
       <AdminHeader
@@ -67,14 +79,17 @@ export default function HargaPasarPage() {
             ))}
           </nav>
           <RateBar />
-          {tab === "mine" ? <MyProducts /> : <AllListings />}
+          <LiveStatus info={live} />
+          {tab === "mine" ? <MyProducts tick={tick} onLive={setLive} /> : <AllListings tick={tick} onLive={setLive} />}
         </div>
       </div>
     </UsdtProvider>
   );
 }
 
-function AllListings() {
+type LiveProps = { tick: number; onLive: React.Dispatch<React.SetStateAction<LiveInfo | null>> };
+
+function AllListings({ tick, onLive }: LiveProps) {
   const [game, setGame] = useState(GAMES[0][0]);
   const [rows, setRows] = useState<Listing[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -83,25 +98,31 @@ function AllListings() {
   const [filter, setFilter] = useState<"all" | "read" | "unread">("all");
   const [sort, setSort] = useState<"price" | "sold" | "new">("price");
   const [open, setOpen] = useState<number | null>(null);
+  const { moves, track } = usePriceMoves();
 
-  // Data dimuat ulang tiap ganti game (loading diset di pickGame, bukan di effect)
+  // Data dimuat ulang tiap ganti game & tiap ada sinyal harga berubah (tick) (loading diset di pickGame, bukan di effect)
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/market?game=${encodeURIComponent(game)}`)
+    fetch(`/api/market?game=${encodeURIComponent(game)}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((res) => {
-        if (cancelled || !res.success) return;
+        if (cancelled) return;
+        if (!res.success) throw new Error(res.message);
         setRows(res.data || []);
         setCounts(res.games || {});
+        track(res.data || []);
+        onLive({ at: Date.now(), failed: false });
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) onLive((v) => v && { ...v, failed: true });
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [game]);
+  }, [game, tick, track, onLive]);
 
   const pickGame = (slug: string) => {
     if (slug === game) return;
@@ -174,6 +195,7 @@ function AllListings() {
                         <div className="flex items-baseline gap-2 sm:block sm:text-right shrink-0">
                           <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(r.price)}</div>
                           <Usdt idr={r.price} className="block" />
+                          <PriceMove price={r.price} move={moves.get(r.product_id)} />
                           <div className="text-[11px] text-slate-500 tabular-nums">{(r.sold ?? 0).toLocaleString("id-ID")} terjual</div>
                         </div>
                       </div>

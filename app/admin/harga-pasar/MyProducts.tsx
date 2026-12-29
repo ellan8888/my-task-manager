@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import { useToast } from "@/app/components/ToastProvider";
 import { fmtRange, type Specs } from "@/lib/marketMatch";
+import { PriceMove, usePriceMoves, type LiveInfo } from "./live";
 import { fmtUsdt, toUsdt, Usdt, useRate, type Rate } from "@/app/components/Usdt";
 
 type Product = {
@@ -251,7 +252,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 }
 
 // ── Halaman ──────────────────────────────────────────────────────────────
-export default function MyProducts() {
+export default function MyProducts({ tick, onLive }: { tick: number; onLive: React.Dispatch<React.SetStateAction<LiveInfo | null>> }) {
   const toast = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
@@ -274,29 +275,41 @@ export default function MyProducts() {
   const [costs, setCosts] = useState<Map<number, Cost>>(new Map());
   const { rate } = useRate();
   const topRef = useRef<HTMLDivElement>(null);
+  const loadSeq = useRef(0);
+  const hasData = useRef(false);
+  const { moves, track } = usePriceMoves();
 
+  // Hanya jawaban permintaan terbaru yang dipakai: muat ulang otomatis bisa bersamaan dengan aksi user.
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
-      const res = await fetch("/api/market/mine").then((r) => r.json());
+      const res = await fetch("/api/market/mine", { cache: "no-store" }).then((r) => r.json());
+      if (seq !== loadSeq.current) return;
       if (!res.success) throw new Error(res.message || "Data harga pasar tidak bisa dimuat");
       setProducts(res.products || []);
       setListings(res.listings || []);
       setWatches(res.watches || []);
       setCandidates(res.candidates || {});
       setCosts(new Map(((res.costs || []) as Cost[]).map((c) => [Number(c.product_id), { ...c, amount: Number(c.amount) }])));
+      track([...(res.products || []), ...(res.listings || [])]);
+      hasData.current = true;
       setLoadedAt(Date.now());
+      onLive({ at: Date.now(), failed: false });
       setError("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (seq !== loadSeq.current) return;
+      // Data lama tetap tampil kalau muat ulang otomatis gagal
+      if (hasData.current) onLive((v) => v && { ...v, failed: true });
+      else setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [track, onLive]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-  }, [load]);
+  }, [load, tick]);
 
   const listingMap = useMemo(() => new Map(listings.map((l) => [l.product_id, l])), [listings]);
   const watchedBy = useMemo(() => {
@@ -404,9 +417,10 @@ export default function MyProducts() {
       if (!res.success) throw new Error(res.message || "Pilihan belum tersimpan, coba lagi");
       setWatches((ws) =>
         watch
-          ? [...ws, { our_product_id: current.product_id, competitor_id: competitor, added_by: null, created_at: new Date().toISOString() }]
+          ? [...ws.filter((w) => !(w.our_product_id === current.product_id && w.competitor_id === competitor)), { our_product_id: current.product_id, competitor_id: competitor, added_by: null, created_at: new Date().toISOString() }]
           : ws.filter((w) => !(w.our_product_id === current.product_id && w.competitor_id === competitor)),
       );
+      load(); // batalkan muat ulang yang sedang berjalan dengan data sebelum pilihan ini
       if (watch) toast.success("Pesaing dipantau");
       else toast.info("Pesaing dilepas");
     } catch (e) {
@@ -571,6 +585,7 @@ export default function MyProducts() {
                         <div className="text-right shrink-0">
                           <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(p.price)}</div>
                           <Usdt idr={p.price} className="block" />
+                          <PriceMove price={p.price} move={moves.get(p.product_id)} />
                           <div className="text-[11px] text-slate-500 tabular-nums">stok {p.stock}</div>
                         </div>
                       </div>
@@ -689,14 +704,15 @@ export default function MyProducts() {
                   price={current.price}
                   cheapest={cur.cheapest}
                   cost={costs.get(current.product_id)}
-                  onSaved={(c) =>
+                  onSaved={(c) => {
                     setCosts((m) => {
                       const n = new Map(m);
                       if (c) n.set(current.product_id, c);
                       else n.delete(current.product_id);
                       return n;
-                    })
-                  }
+                    });
+                    load();
+                  }}
                 />
               </div>
             </section>
@@ -740,6 +756,7 @@ export default function MyProducts() {
                                 <div className="flex items-baseline gap-2 sm:block sm:text-right shrink-0">
                                   <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(l.price)}</div>
                                   <Usdt idr={l.price} className="block" />
+                          <PriceMove price={l.price} move={moves.get(l.product_id)} />
                                   {diff != null && !off && (
                                     <div className={`text-[11px] font-semibold tabular-nums ${diff > 0 ? "text-rose-600 dark:text-rose-400" : diff < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500"}`}>
                                       {diff > 0 ? `${rp(diff)} lebih murah` : diff < 0 ? `${rp(-diff)} lebih mahal` : "sama dengan kita"}
@@ -868,6 +885,7 @@ export default function MyProducts() {
                         <div className="sm:text-right shrink-0 sm:min-w-[6.5rem] mr-auto sm:mr-0">
                           <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{rp(l.price)}</div>
                           <Usdt idr={l.price} className="block" />
+                          <PriceMove price={l.price} move={moves.get(l.product_id)} />
                           {diff != null && diff !== 0 && (
                             <div className={`text-[11px] tabular-nums whitespace-nowrap ${diff > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-500"}`}>
                               {diff > 0 ? `${rp(diff)} di bawah kita` : `${rp(-diff)} di atas kita`}

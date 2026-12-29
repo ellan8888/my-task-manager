@@ -33,3 +33,6 @@ export const PUBLIC_ORDER_COLUMNS = [
 export const ORDERS_CHANGED_TOPIC = "joki_orders_changed";
 /** Sinyal "daftar akun RAM berubah" (trigger DB, sql/045). */
 export const RAM_ACCOUNTS_CHANGED_TOPIC = "ram_accounts_changed";
+/** Sinyal harga pasar berubah (trigger DB, sql/054): akun → Harga Pasar, item → Jual Item / Pasar. */
+export const MARKET_CHANGED_TOPIC = "market_changed";
+export const ITEM_MARKET_CHANGED_TOPIC = "item_market_changed";
