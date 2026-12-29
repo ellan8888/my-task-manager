@@ -1,9 +1,11 @@
-// Tab Pasar di Jual Item — harga item pesaing di kategori Itemku (hanya produk yang sudah terjual), per satuan,
-// dibandingkan dengan produk kita, plus riwayat naik / turun harga tiap toko. Data dari worker Harga Pasar.
+// Jual Item → Pasar — harga item pesaing di kategori Itemku (hanya produk yang sudah terjual), per satuan,
+// dibandingkan dengan produk kita, plus riwayat naik / turun harga tiap toko. Banyak game: daftar game & aturan
+// pengelompokan item diatur di halaman ini (MarketSettings), dibaca worker Harga Pasar di PC.
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { EmptyState, FilterPill, PillTabs } from "@/app/components/ui";
+import { EmptyState, FilterPill, PillTabs, SearchInput } from "@/app/components/ui";
+import MarketSettings, { type MarketGame, type Rule } from "./MarketSettings";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { useToast } from "@/app/components/ToastProvider";
 import { fmtUsdt, RateBar, Usdt, UsdtProvider, useRate, type Rate } from "@/app/components/Usdt";
@@ -16,6 +18,9 @@ type Listing = {
   is_own: boolean;
   kind: "choc" | "pts" | "fruit" | "mut" | null;
   fruit: string | null;
+  item_key: string | null;
+  item_label: string | null;
+  unit_label: string | null;
   unit_qty: number | null;
   price: number | null;
   unit_price: number | null;
@@ -35,6 +40,8 @@ type Change = {
   is_own: boolean;
   kind: string | null;
   fruit: string | null;
+  item_key?: string | null;
+  item_label?: string | null;
   from: number;
   to: number;
   at: string;
@@ -42,9 +49,10 @@ type Change = {
 
 const rp = (n: number | null | undefined) =>
   n === null || n === undefined ? "-" : "Rp" + (Math.round(n * 100) / 100).toLocaleString("id-ID", { maximumFractionDigits: 2 });
-const keyOf = (l: { kind: string | null; fruit: string | null }) =>
-  l.kind === "fruit" || l.kind === "mut" ? `${l.kind}:${l.fruit}` : l.kind || "lain";
-const labelOf = (k: string) =>
+const legacyKey = (l: { kind: string | null; fruit: string | null }) =>
+  l.kind === "fruit" || l.kind === "mut" ? `${l.kind}:${l.fruit}` : l.kind || "";
+const keyOf = (l: { item_key?: string | null; kind: string | null; fruit: string | null }) => l.item_key || legacyKey(l) || "lain";
+const legacyLabel = (k: string) =>
   k === "choc"
     ? "Chocolate"
     : k === "pts"
@@ -54,10 +62,20 @@ const labelOf = (k: string) =>
         : k.startsWith("mut:")
           ? `Mutasi ${k.slice(4)}`
           : "Barang lain";
-const unitOf = (k: string) =>
+const legacyUnit = (k: string) =>
   k === "choc" ? "per 100 Chocolate" : k === "pts" ? "per 1.000 P Coin" : k.startsWith("fruit:") || k.startsWith("mut:") ? "per buah" : "per produk";
-const iconOf = (k: string) =>
-  k === "choc" ? "fa-cookie" : k === "pts" ? "fa-coins" : k.startsWith("fruit:") ? "fa-apple-whole" : k.startsWith("mut:") ? "fa-wand-magic-sparkles" : "fa-box";
+const ICONS: [string, string][] = [
+  ["choc", "fa-cookie"],
+  ["pts", "fa-coins"],
+  ["fruit:", "fa-apple-whole"],
+  ["mut:", "fa-wand-magic-sparkles"],
+  ["pet:", "fa-paw"],
+  ["gear:", "fa-shield-halved"],
+  ["egg:", "fa-egg"],
+  ["set:", "fa-boxes-stacked"],
+  ["r:", "fa-tag"],
+];
+const iconOf = (k: string) => ICONS.find(([p]) => k === p || (p.endsWith(":") && k.startsWith(p)))?.[1] || "fa-box";
 const when = (iso: string, now: number) => {
   const d = Math.max(0, (now - Date.parse(iso)) / 1000);
   if (d < 3600) return `${Math.max(1, Math.round(d / 60))} mnt lalu`;
@@ -74,6 +92,16 @@ const FEE_LABEL = `${Math.round(ITEM_FEE * 100)}%`;
 const costIdr = (c: Cost | undefined, rate: Rate | null) =>
   !c ? null : c.currency === "IDR" ? Number(c.amount) : rate ? Number(c.amount) * rate.idr : null;
 
+type Data = {
+  game: string;
+  games: MarketGame[];
+  rules: Rule[];
+  listings: Listing[];
+  changes: Change[];
+  scanned_at: string | null;
+  costs?: Cost[];
+};
+
 export default function MarketView() {
   return (
     <UsdtProvider>
@@ -83,17 +111,27 @@ export default function MarketView() {
 }
 
 function MarketInner() {
-  const [data, setData] = useState<{ game: string; listings: Listing[]; changes: Change[]; scanned_at: string | null; costs?: Cost[] } | null>(null);
+  const [data, setData] = useState<Data | null>(null);
+  const [game, setGame] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [q, setQ] = useState("");
   const [costs, setCosts] = useState<Map<string, Cost>>(new Map());
   const [now, setNow] = useState(0);
   const [onlyOurs, setOnlyOurs] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
 
+  // game dari link (?game=…, mis. dibuka dari notifikasi)
+  useEffect(() => {
+    const t = setTimeout(() => setGame(new URLSearchParams(window.location.search).get("game") || ""), 0);
+    return () => clearTimeout(t);
+  }, []);
+
   const load = useCallback(async () => {
+    if (game === null) return;
     try {
-      const r = await fetch("/api/jual-item/market", { cache: "no-store" });
+      const r = await fetch(`/api/jual-item/market${game ? `?game=${encodeURIComponent(game)}` : ""}`, { cache: "no-store" });
       const j = await r.json();
-      if (j.success) {
+      if (j.success && (!game || j.game === game || !j.games?.some((g: MarketGame) => g.game === game))) {
         setData(j);
         setCosts(new Map(((j.costs || []) as Cost[]).map((c) => [c.item_key, { ...c, amount: Number(c.amount) }])));
         setNow(Date.now());
@@ -101,6 +139,14 @@ function MarketInner() {
     } catch {
       /* coba lagi di putaran berikutnya */
     }
+  }, [game]);
+
+  const pickGame = useCallback((g: string) => {
+    setGame(g);
+    setData((d) => (d ? { ...d, listings: [], changes: [], costs: [], rules: [], game: g } : d));
+    const u = new URL(window.location.href);
+    u.searchParams.set("game", g);
+    window.history.replaceState(null, "", u.toString());
   }, []);
 
   useEffect(() => {
@@ -127,29 +173,90 @@ function MarketInner() {
       const cheapest = others[0] || null;
       const rank = ourBest === null ? null : others.filter((r) => (r.unit_price ?? Infinity) < ourBest).length + 1;
       const topSeller = [...rows].sort((a, b) => (b.sold_24h ?? 0) - (a.sold_24h ?? 0))[0];
-      return { k, rows, ours, ourBest, cheapest, rank, total: others.length + (ours.length ? 1 : 0), topSeller };
+      const label = rows.find((r) => r.item_label)?.item_label || legacyLabel(k);
+      const unit = rows.find((r) => r.unit_label)?.unit_label || legacyUnit(k);
+      const sold24 = rows.reduce((a, r) => a + (r.sold_24h ?? 0), 0);
+      return { k, rows, ours, ourBest, cheapest, rank, total: others.length + (ours.length ? 1 : 0), topSeller, label, unit, sold24 };
     });
-    // urutan: yang kita jual dulu, lalu jenis item, lalu barang lain
-    out.sort((a, b) => Number(!!b.ours.length) - Number(!!a.ours.length) || Number(a.k === "lain") - Number(b.k === "lain") || a.k.localeCompare(b.k));
+    // urutan: yang kita jual dulu, lalu paling laku 24 jam, lalu nama
+    out.sort(
+      (a, b) =>
+        Number(!!b.ours.length) - Number(!!a.ours.length) ||
+        Number(a.k === "lain") - Number(b.k === "lain") ||
+        b.sold24 - a.sold24 ||
+        a.label.localeCompare(b.label),
+    );
     return out;
   }, [data]);
 
   if (!data) return <SkeletonList count={4} />;
-  if (!data.listings.length)
-    return (
-      <EmptyState
-        icon="fa-solid fa-chart-line"
-        title="Belum ada data pasar"
-        desc="Worker Harga Pasar membaca kategori item Chop a Tree tiap 10 menit. Data muncul setelah putaran pertama."
-        color="amber"
-      />
-    );
 
-  const shown = groups.filter((g) => g.k !== "lain" && (!onlyOurs || g.ours.length));
+  const curGame = data.games.find((g) => g.game === data.game);
+  const term = q.trim().toLowerCase();
+  const shown = groups.filter(
+    (g) =>
+      g.k !== "lain" &&
+      (!onlyOurs || g.ours.length) &&
+      (!term || g.label.toLowerCase().includes(term) || g.rows.some((r) => (r.shop || "").toLowerCase().includes(term))),
+  );
+  const unknownCount = data.listings.filter((l) => keyOf(l) === "lain").length;
   const card = "bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl";
 
   return (
     <div className="space-y-4">
+      {/* pilihan game */}
+      <div className="flex flex-wrap items-center gap-3 justify-between">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game">
+          {data.games.map((g) => (
+            <button
+              key={g.game}
+              role="tab"
+              aria-selected={g.game === data.game}
+              onClick={() => pickGame(g.game)}
+              className={`press px-4 py-2 rounded-xl text-sm font-bold border transition flex items-center gap-2 ${
+                g.game === data.game
+                  ? "bg-violet-600 border-violet-600 text-white shadow-md shadow-violet-600/30"
+                  : "bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-violet-400"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${!g.enabled ? "bg-slate-400" : g.status?.error ? "bg-rose-500" : g.status?.at ? "bg-emerald-500" : "bg-amber-400"}`}
+                aria-hidden
+              ></span>
+              {g.name}
+            </button>
+          ))}
+        </div>
+        <button
+          onClick={() => setShowSettings((v) => !v)}
+          aria-expanded={showSettings}
+          className={`press px-4 py-2 rounded-xl text-sm font-bold border transition ${
+            showSettings
+              ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent"
+              : "bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-400"
+          }`}
+        >
+          <i className="fa-solid fa-sliders mr-2"></i>
+          {showSettings ? "Tutup pengaturan" : "Atur pasar"}
+          {!showSettings && unknownCount > 0 && (
+            <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500 text-white" title="produk belum dikenali">
+              {unknownCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {showSettings && (
+        <MarketSettings
+          games={data.games}
+          game={data.game}
+          rules={data.rules}
+          listings={data.listings}
+          onChanged={load}
+          onSelectGame={pickGame}
+        />
+      )}
+
       <div className="flex flex-wrap items-center gap-3 justify-between">
         <PillTabs className="flex gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-2xl border border-slate-200 dark:border-slate-800 w-fit">
           <FilterPill active={onlyOurs} onClick={() => setOnlyOurs(true)}>
@@ -159,22 +266,41 @@ function MarketInner() {
             Semua item
           </FilterPill>
         </PillTabs>
-        <p className="text-xs text-slate-500">
-          Hanya produk yang sudah terjual · dibaca {data.scanned_at ? when(data.scanned_at, now) : "-"} · Chop a Tree and Grow an Egg
-        </p>
+        <SearchInput value={q} onChange={setQ} placeholder="Cari item atau toko…" />
       </div>
+      <p className="text-xs text-slate-500 -mt-2">
+        Hanya produk yang sudah terjual · dibaca {data.scanned_at ? when(data.scanned_at, now) : "-"} · {curGame?.name || data.game}
+        {curGame?.status?.error ? <span className="text-rose-600 dark:text-rose-400"> · {curGame.status.error}</span> : null}
+      </p>
       <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3">
         <RateBar />
       </div>
 
-      {shown.length === 0 && (
-        <EmptyState
-          icon="fa-solid fa-store"
-          title="Produk kita belum terbaca di kategori"
-          desc="Produk Allan CH Store yang sudah pernah terjual akan muncul di sini. Pilih Semua item untuk melihat pasar."
-          color="amber"
-        />
-      )}
+      {shown.length === 0 &&
+        (!data.listings.length ? (
+          <EmptyState
+            icon="fa-solid fa-chart-line"
+            title={curGame?.status?.error ? "Kategori game ini belum terbaca" : "Belum ada data pasar"}
+            desc={
+              curGame?.status?.error ||
+              `Worker Harga Pasar di PC membaca kategori item ${curGame?.name || "game ini"} tiap ${curGame?.interval_min ?? 10} menit. Data muncul setelah putaran pertama.`
+            }
+            color="amber"
+          />
+        ) : term ? (
+          <EmptyState icon="fa-solid fa-magnifying-glass" title="Tidak ada yang cocok" desc={`Tidak ada item atau toko bernama “${q}”.`} color="amber" />
+        ) : (
+          <EmptyState
+            icon="fa-solid fa-store"
+            title={onlyOurs ? "Produk kita belum terbaca di kategori" : "Belum ada item yang dikenali"}
+            desc={
+              onlyOurs
+                ? "Produk Allan CH Store yang sudah terbaca akan muncul di sini. Pilih Semua item untuk melihat pasar."
+                : "Buka Atur pasar untuk membuat aturan dari produk yang belum dikenali."
+            }
+            color="amber"
+          />
+        ))}
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {shown.map((g) => {
@@ -187,9 +313,9 @@ function MarketInner() {
                 <div>
                   <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
                     <i className={`fa-solid ${iconOf(g.k)} text-emerald-500`}></i>
-                    {labelOf(g.k)}
+                    {g.label}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Harga {unitOf(g.k)} · {g.rows.length} produk laku · bersih = setelah pajak {FEE_LABEL}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Harga {g.unit} · {g.rows.length} produk laku · bersih = setelah pajak {FEE_LABEL}</p>
                 </div>
                 {g.ourBest !== null ? (
                   <div className="text-right">
@@ -230,9 +356,9 @@ function MarketInner() {
               {g.ours.length > 0 && (
                 <ItemCost
                   key={g.k}
-                  game={data.game || "chop-a-tree-and-grow-an-egg"}
+                  game={data.game}
                   itemKey={g.k}
-                  unit={unitOf(g.k)}
+                  unit={g.unit}
                   ours={g.ourBest}
                   cheapest={g.cheapest?.unit_price ?? null}
                   cost={costs.get(g.k)}
@@ -275,8 +401,12 @@ function MarketInner() {
                           </td>
                           <td className="py-2 pr-2 text-right tabular-nums">
                             {rp(r.price)}
-                            {r.unit_qty && r.kind !== "fruit" && r.kind !== "mut" ? <span className="block text-[11px] text-slate-500">{r.unit_qty.toLocaleString("id-ID")}</span> : null}
-                            {r.unit_qty && (r.kind === "fruit" || r.kind === "mut") && r.unit_qty > 1 ? <span className="block text-[11px] text-slate-500">{r.unit_qty} buah</span> : null}
+                            {r.unit_qty && !/^per (buah|paket)/.test(r.unit_label || legacyUnit(keyOf(r))) ? (
+                              <span className="block text-[11px] text-slate-500">{r.unit_qty.toLocaleString("id-ID")}</span>
+                            ) : null}
+                            {r.unit_qty && /^per (buah|paket)/.test(r.unit_label || legacyUnit(keyOf(r))) && r.unit_qty > 1 ? (
+                              <span className="block text-[11px] text-slate-500">{r.unit_qty} buah</span>
+                            ) : null}
                           </td>
                           <td className="py-2 pr-2 text-right font-bold tabular-nums">
                             {rp(r.unit_price)}
@@ -333,7 +463,7 @@ function MarketInner() {
         <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
           <i className="fa-solid fa-clock-rotate-left text-violet-500"></i> Perubahan harga terbaru
         </h3>
-        <p className="text-xs text-slate-500 mt-0.5">Hanya item yang kita jual. Setiap perubahan dikirim juga sebagai notifikasi.</p>
+        <p className="text-xs text-slate-500 mt-0.5">Hanya item yang kita jual di {curGame?.name || "game ini"}. Setiap perubahan dikirim juga sebagai notifikasi.</p>
         {data.changes.length === 0 ? (
           <p className="text-sm text-slate-500 mt-3">Belum ada toko yang mengubah harga item yang kita jual sejak mulai dipantau.</p>
         ) : (

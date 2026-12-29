@@ -1,5 +1,7 @@
 // app/api/jual-item/market/route.ts — tab Pasar di Jual Item (khusus superadmin).
-//   GET ?game=chop-a-tree-and-grow-an-egg → { listings, changes, scanned_at }
+//   GET ?game=<slug> (kosong = game pertama di daftar) → { game, games, rules, listings, changes, scanned_at, costs }
+//   games   : semua game yang dipantau (item_market_games) + status scan terakhir
+//   rules   : aturan pengelompokan buatan sendiri untuk game ini
 //   listings: produk aktif yang sudah terjual (jenis item + harga per satuan + terjual 24 jam + perubahan terakhir)
 //   changes : perubahan harga terbaru (naik / turun) semua toko
 //   costs   : harga modal per jenis item (item_cost) — per satuan yang sama dengan unit_price
@@ -16,11 +18,23 @@ export async function GET(req: Request) {
   const s = getSession(req);
   if (!s) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
   if (!isSuperadmin(s)) return NextResponse.json({ success: false, message: "Khusus superadmin" }, { status: 403 });
-  const game = new URL(req.url).searchParams.get("game") || "chop-a-tree-and-grow-an-egg";
+  const { data: games } = await supabaseAdmin
+    .from("item_market_games")
+    .select("game, name, url, enabled, classifier, interval_min, sort, status, updated_at")
+    .order("sort", { ascending: true })
+    .order("name", { ascending: true });
+  const want = new URL(req.url).searchParams.get("game");
+  const game =
+    (want && (games || []).some((g) => g.game === want) ? want : null) ||
+    (games || []).find((g) => g.enabled)?.game ||
+    want ||
+    "chop-a-tree-and-grow-an-egg";
 
   const { data: rows, error } = await supabaseAdmin
     .from("item_market")
-    .select("product_id, name, url, shop, is_own, kind, fruit, unit_qty, price, unit_price, sold, stock, stock_at, first_seen, last_seen, changed_at")
+    .select(
+      "product_id, name, url, shop, is_own, kind, fruit, item_key, item_label, unit_label, unit_qty, price, unit_price, sold, stock, stock_at, first_seen, last_seen, changed_at",
+    )
     .eq("game", game)
     .eq("active", true)
     .or("sold.gt.0,is_own.eq.true")
@@ -71,14 +85,14 @@ export async function GET(req: Request) {
 
   const names = new Map((rows || []).map((r) => [Number(r.product_id), r]));
   // perubahan harga hanya untuk jenis item yang KITA jual
-  const keyOf = (r: { kind: string | null; fruit: string | null }) =>
-    r.kind === "fruit" || r.kind === "mut" ? `${r.kind}:${r.fruit}` : r.kind || "";
-  const ourKinds = new Set((rows || []).filter((r) => r.is_own && r.kind).map((r) => keyOf(r)));
+  const keyOf = (r: { item_key: string | null; kind: string | null; fruit: string | null }) =>
+    r.item_key || (r.kind === "fruit" || r.kind === "mut" ? `${r.kind}:${r.fruit}` : r.kind || "");
+  const ourKinds = new Set((rows || []).filter((r) => r.is_own && keyOf(r)).map((r) => keyOf(r)));
   const changes = hist
     .filter((h) => h.prev_price !== null && h.price !== null && h.price !== h.prev_price)
     .filter((h) => {
       const r = names.get(Number(h.product_id));
-      return !!r && !!r.kind && ourKinds.has(keyOf(r));
+      return !!r && !!keyOf(r) && ourKinds.has(keyOf(r));
     })
     .slice(-80)
     .reverse()
@@ -92,6 +106,8 @@ export async function GET(req: Request) {
         is_own: !!r?.is_own,
         kind: r?.kind || null,
         fruit: r?.fruit || null,
+        item_key: r ? keyOf(r) || null : null,
+        item_label: r?.item_label || null,
         from: h.prev_price,
         to: h.price,
         at: h.at,
@@ -99,6 +115,23 @@ export async function GET(req: Request) {
     });
 
   const scanned = (rows || []).reduce<string | null>((a, r) => (!a || r.last_seen > a ? r.last_seen : a), null);
-  const { data: costs } = await supabaseAdmin.from("item_cost").select("item_key, amount, currency, updated_by, updated_at").eq("game", game);
-  return NextResponse.json({ success: true, game, listings, changes, scanned_at: scanned, costs: costs || [] });
+  const [{ data: costs }, { data: rules }] = await Promise.all([
+    supabaseAdmin.from("item_cost").select("item_key, amount, currency, updated_by, updated_at").eq("game", game),
+    supabaseAdmin
+      .from("item_market_rules")
+      .select("id, game, label, keywords, exclude, unit_size, enabled, sort, updated_at")
+      .eq("game", game)
+      .order("sort", { ascending: true })
+      .order("id", { ascending: true }),
+  ]);
+  return NextResponse.json({
+    success: true,
+    game,
+    games: games || [],
+    rules: rules || [],
+    listings,
+    changes,
+    scanned_at: scanned,
+    costs: costs || [],
+  });
 }

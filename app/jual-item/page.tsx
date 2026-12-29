@@ -3,13 +3,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import AppShell from "@/app/components/AppShell";
 import { useCurrentUser } from "@/app/hooks/useCurrentUser";
 import { useToast } from "@/app/components/ToastProvider";
 import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { EmptyState, FilterPill, PillTabs, SearchInput, StatCard } from "@/app/components/ui";
-import MarketView from "./MarketView";
 import AutoReplyCard, { initialAR, type ARConfig, type ARState } from "./AutoReplyCard";
 
 type Ev = { t?: number; kind?: string; msg?: string };
@@ -147,7 +147,7 @@ const fmtTime = (s?: string | null) =>
 const listText = (v?: string[]) => (v || []).join("\n");
 const textList = (s: string) => s.split(/[\n,]/).map((x) => x.trim().replace(/^@/, "")).filter(Boolean);
 
-type Tab = "active" | "history" | "stock" | "pasar" | "settings";
+type Tab = "active" | "history" | "stock" | "settings";
 
 export default function JualItemPage() {
   const { user: currentUser } = useCurrentUser();
@@ -183,10 +183,14 @@ export default function JualItemPage() {
   }, []);
 
   useEffect(() => {
-    // dibuka dari notifikasi (…?tab=pasar)
+    // dibuka dari notifikasi (…?tab=…); tab Pasar lama sekarang halaman sendiri
     const want = new URLSearchParams(window.location.search).get("tab");
+    if (want === "pasar") {
+      window.location.replace("/jual-item/pasar");
+      return;
+    }
     const t0 = setTimeout(() => {
-      if (want === "pasar" || want === "stock" || want === "settings" || want === "history") setTab(want);
+      if (want === "stock" || want === "settings" || want === "history") setTab(want);
     }, 0);
     return () => clearTimeout(t0);
   }, []);
@@ -308,9 +312,12 @@ export default function JualItemPage() {
             <FilterPill active={tab === "stock"} onClick={() => setTab("stock")}>
               <i className="fa-solid fa-boxes-stacked"></i> Stok
             </FilterPill>
-            <FilterPill active={tab === "pasar"} onClick={() => setTab("pasar")}>
+            <Link
+              href="/jual-item/pasar"
+              className="press relative z-10 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+            >
               <i className="fa-solid fa-chart-line"></i> Pasar
-            </FilterPill>
+            </Link>
             <FilterPill active={tab === "settings"} onClick={() => setTab("settings")}>
               <i className="fa-solid fa-sliders"></i> Pengaturan
             </FilterPill>
@@ -346,7 +353,6 @@ export default function JualItemPage() {
 
         {tab === "stock" && <StockView st={st} now={now} />}
 
-        {tab === "pasar" && <MarketView />}
 
         {tab === "settings" &&
           (data?.settings ? (

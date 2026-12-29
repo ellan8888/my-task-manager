@@ -11,7 +11,7 @@ import { useToast } from "@/app/components/ToastProvider";
 import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonText } from "@/app/components/Skeleton";
 
-type ActivePage = "tasks" | "joki" | "jual";
+type ActivePage = "tasks" | "joki" | "jual" | "jual-pasar";
 
 type AppShellProps = {
   active: ActivePage;
@@ -219,6 +219,8 @@ export default function AppShell({
 
   // ── Badge Jual Item (khusus superadmin) ──────────────────────
   const isSuper = currentUser?.role === "superadmin";
+  const isJual = active === "jual" || active === "jual-pasar";
+  const [jualOpen, setJualOpen] = useState(isJual);
   const [itemCount, setItemCount] = useState<{ live: number; attention: number } | null>(null);
   useEffect(() => {
     if (!isSuper) return;
@@ -382,12 +384,13 @@ export default function AppShell({
               {isSuper && (
                 <>
                   <NavGroupLabel>Jual Item</NavGroupLabel>
-                  <Link
-                    href="/jual-item"
-                    onClick={closeOnMobile}
-                    className={`${navBase} ${active === "jual" ? navActive : navIdle}`}
+                  {/* Dropdown Jual Item: order & bot, pasar (game & item bertambah dari pengaturan Pasar) */}
+                  <button
+                    onClick={() => setJualOpen((v) => !v)}
+                    aria-expanded={jualOpen}
+                    className={`${navBase} ${isJual ? navActive : navIdle}`}
                   >
-                    <NavIcon icon="fa-cart-flatbed" active={active === "jual"} />
+                    <NavIcon icon="fa-cart-flatbed" active={isJual} />
                     <span>Jual Item</span>
                     {itemCount?.attention ? (
                       <span
@@ -397,9 +400,39 @@ export default function AppShell({
                         {itemCount.attention}
                       </span>
                     ) : (
-                      <NavBadge count={itemCount?.live || 0} active={active === "jual"} />
+                      <NavBadge count={itemCount?.live || 0} active={isJual} />
                     )}
-                  </Link>
+                    <i className={`fa-solid fa-chevron-down text-xs transition-transform duration-200 ${jualOpen ? "rotate-180" : ""}`}></i>
+                  </button>
+                  <div className="collapse-grid" data-open={jualOpen} aria-hidden={!jualOpen} inert={!jualOpen}>
+                    <div>
+                      <div className="mt-1 ml-4 pl-4 border-l-2 border-slate-200 dark:border-slate-800 space-y-1">
+                        {[
+                          { href: "/jual-item", icon: "fa-truck-fast", label: "Order & Bot", on: active === "jual" },
+                          { href: "/jual-item/pasar", icon: "fa-chart-line", label: "Pasar", on: active === "jual-pasar" },
+                        ].map((it) => (
+                          <Link
+                            key={it.href}
+                            href={it.href}
+                            onClick={closeOnMobile}
+                            className={`flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all group ${
+                              it.on
+                                ? "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-200"
+                                : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200"
+                            }`}
+                          >
+                            <i
+                              className={`fa-solid ${it.icon} w-4 text-center text-xs ${
+                                it.on ? "text-violet-600 dark:text-violet-300" : "group-hover:text-violet-500 dark:group-hover:text-violet-400"
+                              } transition`}
+                            ></i>
+                            <span>{it.label}</span>
+                            {it.on && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-violet-500"></span>}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </>
               )}
 

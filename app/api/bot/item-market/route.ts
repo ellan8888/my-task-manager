@@ -1,6 +1,8 @@
 // app/api/bot/item-market/route.ts — worker Harga Pasar mengirim produk item pesaing (Jual Item → tab Pasar).
-// Body: { game, listings: [{ product_id, name, url, price, sold, shop, is_own, kind, fruit, unit_qty, unit_price }],
-//         complete?: boolean, seen_ids?: number[] }
+// Body: { game, listings: [{ product_id, name, url, price, sold, shop, is_own, kind, fruit, item_key, item_label,
+//         unit_label, unit_qty, unit_price, stock, stock_at }], complete?: boolean, seen_ids?: number[], status?: {...} }
+// item_key = item yang dibandingkan (Chop: choc / pts / fruit:X / mut:X; APL: pet:id:…; aturan sendiri: r:<id>).
+// status = hasil scan game itu (disimpan di item_market_games.status); url_found = link kategori yang ditemukan otomatis.
 // Riwayat dicatat bila harga / terjual berubah. complete = seluruh kategori terbaca → produk yang tidak muncul
 // ditandai tidak aktif. Pesaing yang menurunkan harga di bawah harga kita (jenis yang sama) → notifikasi ke Ellan.
 import { NextResponse } from "next/server";
@@ -15,7 +17,8 @@ const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.tr
 const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const KINDS = ["choc", "pts", "fruit", "mut"];
-const kindKey = (kind: string | null, fruit: string | null) => (kind === "fruit" || kind === "mut" ? `${kind}:${fruit}` : kind || "");
+const kindKey = (kind: string | null, fruit: string | null, itemKey?: string | null) =>
+  itemKey || (kind === "fruit" || kind === "mut" ? `${kind}:${fruit}` : kind || "");
 const rp = (n: number) => "Rp" + Math.round(n).toLocaleString("id-ID");
 type Row = {
   product_id: number;
@@ -26,6 +29,9 @@ type Row = {
   is_own: boolean;
   kind: string | null;
   fruit: string | null;
+  item_key: string | null;
+  item_label: string | null;
+  unit_label: string | null;
   unit_qty: number | null;
   price: number | null;
   unit_price: number | null;
@@ -54,6 +60,9 @@ export async function POST(req: Request) {
         is_own: l.is_own === true,
         kind: kind && KINDS.includes(kind) ? kind : null,
         fruit: str(l.fruit, 80),
+        item_key: str(l.item_key, 200),
+        item_label: str(l.item_label, 160),
+        unit_label: str(l.unit_label, 80),
         unit_qty: int(l.unit_qty),
         price: int(l.price),
         unit_price: num(l.unit_price),
@@ -88,7 +97,7 @@ export async function POST(req: Request) {
           at: now,
         });
       }
-      if (priceChanged && !r.is_own && r.kind) {
+      if (priceChanged && !r.is_own && kindKey(r.kind, r.fruit, r.item_key)) {
         moved.push({ r, from: p!.price });
       }
       // stok hanya ditulis kalau baris ini membawanya (pembacaan kategori tidak menghapus stok yang sudah ada)
@@ -106,36 +115,37 @@ export async function POST(req: Request) {
     if (moved.length) {
       const { data: own } = await supabaseAdmin
         .from("item_market")
-        .select("kind, fruit, unit_price")
+        .select("kind, fruit, item_key, unit_price")
         .eq("game", game)
         .eq("is_own", true)
         .eq("active", true);
       const ourBest = new Map<string, number>();
       for (const o of own || []) {
-        const k = kindKey(o.kind, o.fruit);
+        const k = kindKey(o.kind, o.fruit, o.item_key);
         const u = Number(o.unit_price);
         if (k && Number.isFinite(u) && (!ourBest.has(k) || u < ourBest.get(k)!)) ourBest.set(k, u);
       }
-      const ours = moved.filter((m) => ourBest.has(kindKey(m.r.kind, m.r.fruit)));
+      const ours = moved.filter((m) => ourBest.has(kindKey(m.r.kind, m.r.fruit, m.r.item_key)));
       if (ours.length) {
         // satu notifikasi per perubahan (tag unik → tidak saling menimpa / digabung di Windows)
-        const unitOf = (k: string | null) => (k === "choc" ? "/100 Chocolate" : k === "pts" ? "/1.000 P Coin" : "/buah");
+        const unitOf = (r: Row) => (r.unit_label ? " " + r.unit_label.replace(/^per /, "/") : "");
         const labelOf = (r: Row) =>
-          r.kind === "choc" ? "Chocolate" : r.kind === "pts" ? "P Coin" : r.kind === "mut" ? `Mutasi ${r.fruit}` : r.fruit || r.name || "item";
+          r.item_label ||
+          (r.kind === "choc" ? "Chocolate" : r.kind === "pts" ? "P Coin" : r.kind === "mut" ? `Mutasi ${r.fruit}` : r.fruit || r.name || "item");
         const MAX = 10;
         const stamp = Date.now();
         await Promise.all(
           ours.slice(0, MAX).map(({ r, from }, i) => {
             const up = (r.price ?? 0) > from;
-            const mine = ourBest.get(kindKey(r.kind, r.fruit))!;
+            const mine = ourBest.get(kindKey(r.kind, r.fruit, r.item_key))!;
             const cheaper = r.unit_price !== null && r.unit_price < mine;
             return notify({
               to: "ellan",
               title: `${r.shop || "Toko ?"} ${up ? "naik" : "turun"} · ${labelOf(r)}`,
               body:
                 `${rp(from)} → ${rp(r.price ?? 0)}` +
-                (cheaper ? ` · lebih murah dari kita (${rp(r.unit_price!)} vs ${rp(mine)}${unitOf(r.kind)})` : ""),
-              url: "/jual-item?tab=pasar",
+                (cheaper ? ` · lebih murah dari kita (${rp(r.unit_price!)} vs ${rp(mine)}${unitOf(r)})` : ""),
+              url: `/jual-item/pasar?game=${encodeURIComponent(game)}`,
               kind: "pasar_item",
               tag: `item-market-${r.product_id}-${stamp}-${i}`,
             }).catch(() => {});
@@ -145,8 +155,8 @@ export async function POST(req: Request) {
           await notify({
             to: "ellan",
             title: `${ours.length - MAX} perubahan harga lainnya`,
-            body: "Lihat tab Pasar",
-            url: "/jual-item?tab=pasar",
+            body: "Lihat Pasar",
+            url: `/jual-item/pasar?game=${encodeURIComponent(game)}`,
             kind: "pasar_item",
             tag: `item-market-more-${stamp}`,
           }).catch(() => {});
@@ -165,6 +175,17 @@ export async function POST(req: Request) {
         .eq("active", true)
         .eq("is_own", false) // produk kita yang stoknya habis hilang dari kategori, tapi tetap ditampilkan ("habis")
         .not("product_id", "in", `(${seen.join(",")})`);
+    }
+  }
+  // status scan per game (+ link kategori yang ditemukan otomatis)
+  if (body.status && typeof body.status === "object") {
+    const st = body.status as Record<string, unknown>;
+    const { data: g } = await supabaseAdmin.from("item_market_games").select("url, status").eq("game", game).maybeSingle();
+    if (g) {
+      const upd: Record<string, unknown> = { status: { ...(g.status || {}), ...st, at: now } };
+      const found = str(st.url_found, 500);
+      if (found && !g.url && /^https:\/\/(www\.)?itemku\.com\//.test(found)) upd.url = found;
+      await supabaseAdmin.from("item_market_games").update(upd).eq("game", game);
     }
   }
   return NextResponse.json({ success: true, received: rows.length });
