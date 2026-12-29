@@ -6,7 +6,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
-export type Rate = { idr: number; buy: number | null; sell: number | null; source: string; at: string };
+export type Rate = { idr: number; buy: number | null; sell: number | null; source: string; at: string; stale?: boolean };
 type Ctx = { rate: Rate | null; error: string; refresh: () => void };
 
 const RateCtx = createContext<Ctx>({ rate: null, error: "", refresh: () => {} });
@@ -70,7 +70,9 @@ export function RateBar() {
       </span>
       {rate && (
         <span className="text-xs text-slate-500">
-          {rate.source}, diperbarui {time}
+          {rate.source}
+          {rate.source === "Indodax" ? " (dibaca bot di PC)" : ""}, {rate.stale ? "kurs terakhir" : "diperbarui"} {time}
+          {rate.stale ? " — bot di PC sedang tidak mengirim kurs" : ""}
           {rate.buy && rate.sell ? ` (beli Rp ${rate.sell.toLocaleString("id-ID")} / jual Rp ${rate.buy.toLocaleString("id-ID")})` : ""}
         </span>
       )}

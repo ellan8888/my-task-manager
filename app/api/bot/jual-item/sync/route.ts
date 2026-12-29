@@ -81,6 +81,23 @@ export async function POST(req: Request) {
     await supabaseAdmin.from("item_bot_state").upsert({ id: 1, state: body.state, updated_at: now }, { onConflict: "id" });
   }
 
+  // 2b. kurs USDT dari PC (server tidak bisa membaca Indodax langsung)
+  const fx = body.fx && typeof body.fx === "object" ? (body.fx as Record<string, unknown>) : null;
+  if (fx && Number(fx.idr) > 0 && Number(fx.idr) < 1e7) {
+    const at = typeof fx.at === "string" && !Number.isNaN(Date.parse(fx.at)) ? fx.at : now;
+    await supabaseAdmin.from("fx_rate").upsert(
+      {
+        pair: "USDT_IDR",
+        idr: Number(fx.idr),
+        buy: Number(fx.buy) > 0 ? Number(fx.buy) : null,
+        sell: Number(fx.sell) > 0 ? Number(fx.sell) : null,
+        source: str(fx.source, 40) || "PC",
+        at,
+      },
+      { onConflict: "pair" },
+    );
+  }
+
   // 3. hasil aksi
   const results = Array.isArray(body.results) ? body.results.slice(0, 50) : [];
   for (const r of results) {
