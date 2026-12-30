@@ -49,6 +49,18 @@ type BotState = {
     last_zone?: { zone?: number; name?: string; fruit: string } | null;
     error?: string;
   };
+  cal?: {
+    enabled?: boolean;
+    stock_account?: string;
+    bot_at?: number | null;
+    stock_at?: number | null;
+    yen?: number | null;
+    area?: string;
+    server_mode?: "own" | "friend" | "public";
+    ps_host?: string;
+    ps_code?: string;
+    error?: string;
+  };
   catalog?: { ok?: boolean; at?: number; new?: { name: string; at: number }[] };
   counts?: Record<string, number>;
   friends?: { error?: string; via?: string; count?: number; pending?: number; chop_count?: number; chop_pending?: number };
@@ -71,6 +83,15 @@ type Config = {
     ps_link?: string;
     restock_accounts?: string[];
     fruit_rules?: { match: string; fruit: string }[];
+  };
+  calamity?: {
+    enabled?: boolean;
+    stock_account?: string;
+    restock_accounts?: string[];
+    slot?: number;
+    own_private?: boolean;
+    server_mode?: "friend" | "public";
+    ps_host?: string;
   };
   other_games?: OtherGame[];
   say_added?: boolean;
@@ -260,7 +281,7 @@ export default function JualItemPage() {
       <AppShell
         active="jual"
         title="Jual Item"
-        subtitle="Pengiriman item otomatis lewat trade — Anime Pixel Legends & Chop a Tree"
+        subtitle="Pengiriman item otomatis lewat trade — Anime Pixel Legends, Chop a Tree & CALAMITY"
         currentUser={currentUser}
         refreshKey={active.length}
         headerActions={
@@ -380,6 +401,8 @@ function BotStrip({ st, now }: { st: BotState | null; now: number }) {
   const chopSeen = Math.max(st.chop?.bot_at || 0, st.chop?.stock_at || 0);
   const aplAlive = !!aplSeen && now - aplSeen < 90;
   const chopAlive = !!chopSeen && now - chopSeen < 90;
+  const calSeen = Math.max(st.cal?.bot_at || 0, st.cal?.stock_at || 0);
+  const calAlive = !!calSeen && now - calSeen < 90;
   const tickOk = !!st.last_tick && now - st.last_tick < 120;
   const item = (label: string, ok: boolean, text: string, icon: string, warn = false) => (
     <div className="flex items-center gap-3 min-w-0">
@@ -413,6 +436,17 @@ function BotStrip({ st, now }: { st: BotState | null; now: number }) {
             !chopAlive,
           )
         : item("Chop a Tree", false, "nonaktif", "fa-tree", true)}
+      {st.cal?.enabled
+        ? item(
+            `Bot trade CALAMITY · ${st.cal?.stock_account || "-"}`,
+            calAlive,
+            calAlive
+              ? `aktif${st.cal?.area ? ` · ${st.cal.area}` : ""}${st.cal?.ps_code ? ` · server ${st.cal.ps_code}` : ""}`
+              : `tidak aktif (${ago(calSeen || null, now)})`,
+            "fa-yen-sign",
+            !calAlive,
+          )
+        : null}
       {st.rejoins?.length ? (
         <p className="sm:col-span-3 text-xs text-slate-500 flex items-center gap-1.5">
           <i className="fa-solid fa-rotate text-violet-500"></i>
@@ -659,6 +693,27 @@ function StockView({ st, now }: { st: BotState | null; now: number }) {
           </>
         )}
       </div>
+      {st.cal?.enabled ? (
+        <div className={card}>
+          <h3 className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <i className="fa-solid fa-yen-sign text-rose-500"></i> CALAMITY · {st.cal?.stock_account || "-"}
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">Saldo dibaca bot trade {ago(st.cal?.stock_at, now)}</p>
+          <div className="grid grid-cols-2 gap-3 mt-3">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+              <p className="text-[11px] font-semibold text-slate-500">Yen</p>
+              <p className="text-xl font-black tabular-nums">{st.cal?.yen != null ? st.cal.yen.toLocaleString("id-ID") : "-"}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+              <p className="text-[11px] font-semibold text-slate-500">Server</p>
+              <p className="text-sm font-bold mt-1">
+                {st.cal?.server_mode === "own" ? "Private sendiri" : st.cal?.server_mode === "friend" ? `Ikut ${st.cal?.ps_host || "-"}` : "Publik"}
+              </p>
+              <p className="text-[11px] text-slate-500">{st.cal?.ps_code ? `kode ${st.cal.ps_code}` : "kode belum ada"}{st.cal?.area ? ` · ${st.cal.area}` : ""}</p>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -695,6 +750,13 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
   const [chopPs, setChopPs] = useState(c.chop?.ps_link || "");
   const [chopRestock, setChopRestock] = useState(listText(c.chop?.restock_accounts));
   const [chopRules, setChopRules] = useState((c.chop?.fruit_rules || []).map((r) => `${r.match} = ${r.fruit}`).join("\n"));
+  const [calOn, setCalOn] = useState(!!c.calamity?.enabled);
+  const [calStock, setCalStock] = useState(c.calamity?.stock_account || "");
+  const [calRestock, setCalRestock] = useState(listText(c.calamity?.restock_accounts));
+  const [calSlot, setCalSlot] = useState(String(c.calamity?.slot ?? 1));
+  const [calOwn, setCalOwn] = useState(!!c.calamity?.own_private);
+  const [calMode, setCalMode] = useState<"friend" | "public">(c.calamity?.server_mode === "public" ? "public" : "friend");
+  const [calHost, setCalHost] = useState(c.calamity?.ps_host || "");
   const [others, setOthers] = useState<OtherGame[]>(c.other_games || []);
   const [sayAdded, setSayAdded] = useState(c.say_added !== false);
   const [waitMin, setWaitMin] = useState(String(c.delivered_wait_min ?? 5));
@@ -737,6 +799,15 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
               return i > 0 ? { match: l.slice(0, i).trim(), fruit: l.slice(i + 1).trim() } : null;
             })
             .filter((r): r is { match: string; fruit: string } => !!r && !!r.match && !!r.fruit),
+        },
+        calamity: {
+          enabled: calOn,
+          stock_account: calStock.trim().replace(/^@/, ""),
+          restock_accounts: textList(calRestock),
+          slot: Math.min(4, Math.max(1, parseInt(calSlot) || 1)),
+          own_private: calOwn,
+          server_mode: calMode,
+          ps_host: calHost.trim().replace(/^@/, ""),
         },
         other_games: others.filter((g) => g.name.trim()),
         say_added: sayAdded,
@@ -934,6 +1005,76 @@ function SettingsForm({ settings, botState, onSaved }: { settings: NonNullable<D
             Untuk produk yang judulnya tidak menyebut nama buah. Satu aturan per baris: teks di judul = nama buah persis di tas. Beberapa teks dipisah titik koma.
             Tulis &quot;zona terakhir&quot; sebagai nama buah supaya selalu mengikuti buah zona terakhir dari data game.
           </span>
+        </div>
+      </div>
+
+      <div className={card}>
+        <h3 className="font-bold flex items-center gap-2"><i className="fa-solid fa-yen-sign text-rose-500"></i> CALAMITY</h3>
+        <Toggle on={calOn} set={setCalOn} text="Trade otomatis CALAMITY (Yen)" hint="Yen dikirim bot trade di akun stok CALAMITY, di ruang utama Black Market. Lebih dari 1 juta dipecah per trade." />
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_120px] gap-4">
+          <div>
+            <span className={label}>Akun stok CALAMITY</span>
+            <input className={input} value={calStock} onChange={(e) => setCalStock(e.target.value)} placeholder="HappyKitten8694" />
+          </div>
+          <div>
+            <span className={label}>Slot karakter</span>
+            <select className={input} value={calSlot} onChange={(e) => setCalSlot(e.target.value)}>
+              {[1, 2, 3, 4].map((n) => (
+                <option key={n} value={n}>Slot {n}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-3">
+          <Toggle
+            on={calOwn}
+            set={setCalOwn}
+            text="Akun stok punya private server"
+            hint="Nyala: setiap masuk game, bot membuat / memakai private server akun stok sendiri (tombol CREATE PRIVATE). Matikan bila akun stok belum punya — membuat private server berbayar Robux."
+          />
+          {!calOwn && (
+            <div className="space-y-2">
+              <span className={label}>Kalau tidak punya private server, akun stok masuk ke…</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(
+                  [
+                    ["friend", "fa-user-group", "Server teman", "Ikut ke private server teman (Servers → Friends → JOIN)"],
+                    ["public", "fa-globe", "Server publik", "Tetap di server publik tempat akun stok masuk"],
+                  ] as const
+                ).map(([k, icon, title, hint]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCalMode(k)}
+                    className={`text-left rounded-xl border p-3 transition ${
+                      calMode === k
+                        ? "border-violet-500 bg-violet-50 dark:bg-violet-500/10 ring-2 ring-violet-500/20"
+                        : "border-slate-200 dark:border-slate-800 hover:border-violet-300"
+                    }`}
+                  >
+                    <p className="text-sm font-bold flex items-center gap-2">
+                      <i className={`fa-solid ${icon} text-violet-500`}></i> {title}
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{hint}</p>
+                  </button>
+                ))}
+              </div>
+              {calMode === "friend" && (
+                <div>
+                  <span className={label}>Akun teman pemilik private server</span>
+                  <input className={input} value={calHost} onChange={(e) => setCalHost(e.target.value)} placeholder="knowkyol520" />
+                  <span className="text-[11px] text-slate-500">
+                    Akun ini harus sudah berteman dengan akun stok dan sedang online di private server-nya. Bot menyusul otomatis kalau teman pindah server.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div>
+          <span className={label}>Akun pengisi stok CALAMITY (boleh trade masuk, satu per baris)</span>
+          <textarea className={input} rows={2} value={calRestock} onChange={(e) => setCalRestock(e.target.value)} />
+          <span className="text-[11px] text-slate-500">Ajakan trade dari akun ini diterima bot. Bot tidak memberi apa pun dan Ready setelah kamu siap.</span>
         </div>
       </div>
 
