@@ -57,7 +57,10 @@ export async function POST(req: Request) {
     row.sort = count || 0;
   }
   if ("url" in b) row.status = {}; // link berubah → status scan lama tidak berlaku
-  const { error } = await supabaseAdmin.from("item_market_games").upsert(row, { onConflict: "game" });
+  // game sudah ada → UPDATE (upsert mengirim INSERT dulu, sehingga kolom wajib seperti name harus ikut terisi)
+  const { error } = prev
+    ? await supabaseAdmin.from("item_market_games").update(row).eq("game", game)
+    : await supabaseAdmin.from("item_market_games").insert(row);
   if (error) return fail(error.message, 500);
   return NextResponse.json({ success: true, game });
 }
