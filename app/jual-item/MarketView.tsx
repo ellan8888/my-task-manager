@@ -205,7 +205,8 @@ function MarketInner() {
           const price = o.price == null ? null : Number(o.price);
           m.get(qk)!.push({
             product_id: Number(o.product_id), name: o.name, url: null, shop: "allan ch store", is_own: true,
-            kind: null, fruit: null, item_key: qk, item_label: null, unit_label: null, unit_qty: 1,
+            kind: null, fruit: null, item_key: qk, item_label: null,
+            unit_label: m.get(qk)!.find((r) => r.unit_label)?.unit_label || "per buah", unit_qty: 1,
             price, unit_price: price, sold: o.sold == null ? null : Number(o.sold), sold_24h: null,
             stock: o.stock == null ? null : Number(o.stock), stock_at: null, tracked_since: "", last_change: null,
           });
