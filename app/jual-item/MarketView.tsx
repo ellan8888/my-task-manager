@@ -53,6 +53,8 @@ const rp = (n: number | null | undefined) =>
   n === null || n === undefined ? "-" : "Rp" + (Math.round(n * 100) / 100).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 const legacyKey = (l: { kind: string | null; fruit: string | null }) =>
   l.kind === "fruit" || l.kind === "mut" ? `${l.kind}:${l.fruit}` : l.kind || "";
+// sama dengan _norm di worker Harga Pasar
+const normTerm = (t: string) => t.toLowerCase().replace(/[^a-z0-9+]+/g, " ").replace(/\s+/g, " ").trim();
 const keyOf = (l: { item_key?: string | null; kind: string | null; fruit: string | null }) => l.item_key || legacyKey(l) || "lain";
 const legacyLabel = (k: string) =>
   k === "choc"
@@ -193,6 +195,12 @@ function MarketInner() {
     for (const o of data?.own || []) {
       const l = byId.get(Number(o.product_id));
       let k = l ? keyOf(l) : "lain";
+      // produk kita tidak tampil di Itemku (mis. stok 0) → cocokkan lewat kata cari, sama seperti worker ("q:<kata>")
+      if (!l) {
+        const term = (o.search_keyword || "").split(",")[0].trim() || String(o.name || "").split("|")[0].trim();
+        const qk = "q:" + normTerm(term).slice(0, 150);
+        if (term && m.has(qk)) k = qk;
+      }
       if (k === "lain") {
         k = `own:${o.product_id}`;
         if (!m.has(k)) m.set(k, l ? [l] : []);

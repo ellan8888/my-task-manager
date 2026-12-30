@@ -31,7 +31,8 @@ export async function GET(req: Request) {
   const own_products: Record<string, { product_id: number; name: string; item_info_id: number | null; keywords: string[] }[]> = {};
   for (const g of games || []) {
     if (!g.itemku_game_id) continue;
-    const mine = (own || []).filter((o) => o.game_id === g.itemku_game_id && /^item\b/i.test(String(o.type_name || "").trim()) && o.name);
+    // Item & Currency (mis. Yen CALAMITY) dipantau; Akun / Joki tidak
+    const mine = (own || []).filter((o) => o.game_id === g.itemku_game_id && /^(item|currency)\b/i.test(String(o.type_name || "").trim()) && o.name);
     const terms = mine.flatMap((o) =>
       o.search_keyword && String(o.search_keyword).trim()
         ? String(o.search_keyword).split(",").map((w) => w.trim()).filter(Boolean)

@@ -14,7 +14,8 @@ const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.tr
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const slugify = (s: string) => norm(s).replace(/\s+/g, "-").slice(0, 80);
-const isItemType = (t: string | null | undefined) => !!t && /^item\b/i.test(t.trim());
+// Item & Currency → game ikut didaftarkan ke Pasar
+const isItemType = (t: string | null | undefined) => !!t && /^(item|currency)\b/i.test(t.trim());
 
 export async function POST(req: Request) {
   if (!isBotRequest(req)) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
