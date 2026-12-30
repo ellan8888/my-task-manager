@@ -199,7 +199,17 @@ function MarketInner() {
       if (!l) {
         const term = (o.search_keyword || "").split(",")[0].trim() || String(o.name || "").split("|")[0].trim();
         const qk = "q:" + normTerm(term).slice(0, 150);
-        if (term && m.has(qk)) k = qk;
+        if (term && m.has(qk)) {
+          k = qk;
+          // tampilkan juga sebagai baris "Allan CH Store (kita)" di tabel pesaing, dari data Tokoku
+          const price = o.price == null ? null : Number(o.price);
+          m.get(qk)!.push({
+            product_id: Number(o.product_id), name: o.name, url: null, shop: "allan ch store", is_own: true,
+            kind: null, fruit: null, item_key: qk, item_label: null, unit_label: null, unit_qty: 1,
+            price, unit_price: price, sold: o.sold == null ? null : Number(o.sold), sold_24h: null,
+            stock: o.stock == null ? null : Number(o.stock), stock_at: null, tracked_since: "", last_change: null,
+          });
+        }
       }
       if (k === "lain") {
         k = `own:${o.product_id}`;
