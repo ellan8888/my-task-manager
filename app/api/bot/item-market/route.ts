@@ -125,6 +125,25 @@ export async function POST(req: Request) {
         const u = Number(o.unit_price);
         if (k && Number.isFinite(u) && (!ourBest.has(k) || u < ourBest.get(k)!)) ourBest.set(k, u);
       }
+      // dagangan kita yang tidak terbaca dari pencarian Itemku (mis. CALAMITY) → harga dari Tokoku,
+      // dicocokkan lewat kata cari seperti worker: "q:<kata cari / nama produk>"
+      const { data: g } = await supabaseAdmin.from("item_market_games").select("itemku_game_id").eq("game", game).maybeSingle();
+      if (g?.itemku_game_id) {
+        const { data: tk } = await supabaseAdmin
+          .from("item_own_products")
+          .select("name, type_name, price, search_keyword")
+          .eq("game_id", g.itemku_game_id)
+          .eq("active", true);
+        const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9+]+/g, " ").replace(/\s+/g, " ").trim();
+        for (const o of tk || []) {
+          if (!/^(item|currency)\b/i.test(String(o.type_name || "").trim()) || o.price == null) continue;
+          const term = String(o.search_keyword || "").split(",")[0].trim() || String(o.name || "").split("|")[0].trim();
+          if (!term) continue;
+          const k = "q:" + norm(term).slice(0, 150);
+          const u = Number(o.price);
+          if (Number.isFinite(u) && !ourBest.has(k)) ourBest.set(k, u);
+        }
+      }
       const ours = moved.filter((m) => ourBest.has(kindKey(m.r.kind, m.r.fruit, m.r.item_key)));
       if (ours.length) {
         // satu notifikasi per perubahan (tag unik → tidak saling menimpa / digabung di Windows)
