@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import WithdrawFormModal from "@/app/components/WithdrawFormModal";
 import ApproveModal from "@/app/components/ApproveModal";
+import BulkPayModal from "@/app/components/BulkPayModal";
 import AddBankModal from "@/app/components/AddBankModal";
 
 import AdminHeader from "@/app/components/AdminHeader";
@@ -98,6 +99,9 @@ export default function WithdrawalsPage() {
   const [showBankModal, setShowBankModal] = useState(false);
   const [proofModal, setProofModal] = useState<string | null>(null);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
+  // ⭐ Pilih banyak pengajuan → bayar sekaligus
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -231,6 +235,43 @@ export default function WithdrawalsPage() {
   }, [currentUser]);
 
   const formatRupiah = (num: number) => "Rp " + num.toLocaleString("id-ID");
+
+  // Pilihan hanya untuk pengajuan yang masih pending (yang sudah diproses otomatis lepas)
+  useEffect(() => {
+    setSelected((prev) => {
+      const ids = new Set(pendingRequests.map((w) => w.id));
+      const next = new Set([...prev].filter((id) => ids.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [pendingRequests]);
+  const selectedRows = pendingRequests.filter((w) => selected.has(w.id));
+  const selectedTotal = selectedRows.reduce((s, w) => s + (Number(w.amount) || 0), 0);
+  const allSelected = pendingRequests.length > 0 && selected.size === pendingRequests.length;
+  const toggleOne = (id: number) =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(pendingRequests.map((w) => w.id)));
+  type Person = { name: string; ids: number[]; total: number };
+  const pendingPeople: Person[] = Array.from(
+    pendingRequests.reduce((m: Map<string, Person>, w) => {
+      const cur = m.get(w.joki_name) || { name: w.joki_name, ids: [] as number[], total: 0 };
+      cur.ids.push(w.id);
+      cur.total += Number(w.amount) || 0;
+      return m.set(w.joki_name, cur);
+    }, new Map<string, { name: string; ids: number[]; total: number }>()).values()
+  );
+  const pendingTotal = pendingRequests.reduce((s, w) => s + (Number(w.amount) || 0), 0);
+  const selectPerson = (ids: number[]) =>
+    setSelected((prev) => {
+      const all = ids.every((id) => prev.has(id));
+      const n = new Set(prev);
+      ids.forEach((id) => (all ? n.delete(id) : n.add(id)));
+      return n;
+    });
 
   // ⭐ Tab status — hanya menyaring tampilan dari data yang sudah dimuat
   const historyCounts: Record<HistoryFilter, number> = {
@@ -624,11 +665,55 @@ export default function WithdrawalsPage() {
                       <h3 className="font-bold text-slate-900 dark:text-white text-sm">
                         Request Pending
                       </h3>
+                      <span className="text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full font-bold">
+                        {pendingRequests.length}
+                      </span>
                     </div>
-                    <span className="text-[10px] bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full font-bold">
-                      {pendingRequests.length}
-                    </span>
+                    {pendingRequests.length > 0 && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Total <b className="font-black text-amber-700 dark:text-amber-400 font-mono">{formatRupiah(pendingTotal)}</b>
+                      </span>
+                    )}
                   </div>
+
+                  {pendingRequests.length > 1 && (
+                    <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto scrollbar-hide bg-slate-50/70 dark:bg-slate-950/30">
+                      <button
+                        onClick={toggleAll}
+                        className="press shrink-0 flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition"
+                      >
+                        <span
+                          className={`w-4.5 h-4.5 rounded-md border-2 flex items-center justify-center transition ${
+                            allSelected
+                              ? "bg-emerald-600 border-emerald-600 text-white"
+                              : selected.size
+                              ? "bg-emerald-100 dark:bg-emerald-500/20 border-emerald-500 text-emerald-600"
+                              : "border-slate-300 dark:border-slate-600"
+                          }`}
+                        >
+                          {allSelected ? <i className="fa-solid fa-check text-[8px]"></i> : selected.size ? <i className="fa-solid fa-minus text-[8px]"></i> : null}
+                        </span>
+                        Pilih semua
+                      </button>
+                      {pendingPeople.length > 1 &&
+                        pendingPeople.map((p) => {
+                          const on = p.ids.every((id) => selected.has(id));
+                          return (
+                            <button
+                              key={p.name}
+                              onClick={() => selectPerson(p.ids)}
+                              className={`press shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition capitalize ${
+                                on
+                                  ? "bg-emerald-600 border-emerald-600 text-white"
+                                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+                              }`}
+                            >
+                              {p.name} <span className={on ? "text-emerald-100" : "text-slate-400"}>· {p.ids.length}</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
 
                   {pendingRequests.length === 0 ? (
                     <div className="text-center py-14">
@@ -641,12 +726,33 @@ export default function WithdrawalsPage() {
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {pendingRequests.map((w) => (
+                      {pendingRequests.map((w) => {
+                        const on = selected.has(w.id);
+                        return (
                         <div
                           key={w.id}
-                          className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900/50 transition flex items-center justify-between gap-3"
+                          role="checkbox"
+                          aria-checked={on}
+                          tabIndex={0}
+                          onClick={() => toggleOne(w.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === " " || e.key === "Enter") {
+                              e.preventDefault();
+                              toggleOne(w.id);
+                            }
+                          }}
+                          className={`px-4 py-3 cursor-pointer select-none transition flex items-center justify-between gap-3 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
+                            on ? "bg-emerald-50/80 dark:bg-emerald-500/[0.07]" : "hover:bg-slate-50 dark:hover:bg-slate-900/50"
+                          }`}
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <span
+                              className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
+                                on ? "bg-emerald-600 border-emerald-600 text-white scale-105" : "border-slate-300 dark:border-slate-600"
+                              }`}
+                            >
+                              {on && <i className="fa-solid fa-check text-[9px]"></i>}
+                            </span>
                             <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                               <i className="fa-solid fa-user text-xs"></i>
                             </div>
@@ -675,7 +781,10 @@ export default function WithdrawalsPage() {
                               {formatRupiah(w.amount)}
                             </p>
                             <button
-                              onClick={() => setApproveModal(w)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setApproveModal(w);
+                              }}
                               className="px-3 py-1.5 rounded-lg text-[10px] font-bold bg-linear-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-sm transition flex items-center gap-1"
                             >
                               <i className="fa-solid fa-clipboard-check text-[10px]"></i>
@@ -683,10 +792,45 @@ export default function WithdrawalsPage() {
                             </button>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
+
+                {/* ⭐ BAR BAYAR SEKALIGUS */}
+                {selected.size > 0 && (
+                  <div className="sticky bottom-3 z-30 animate-in fade-in slide-in-from-bottom-2 duration-200">
+                    <div className="mx-auto max-w-3xl rounded-2xl border border-emerald-500/30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl shadow-emerald-900/20 px-4 py-3 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <i className="fa-solid fa-layer-group"></i>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          {selected.size} pengajuan dipilih
+                          {new Set(selectedRows.map((w) => `${w.joki_name}|${w.account_number}`)).size > 1 &&
+                            ` · ${new Set(selectedRows.map((w) => `${w.joki_name}|${w.account_number}`)).size} rekening`}
+                        </p>
+                        <p className="text-lg font-black text-slate-900 dark:text-white font-mono tabular-nums leading-tight">
+                          {formatRupiah(selectedTotal)}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => setSelected(new Set())}
+                        className="press px-3 py-2 rounded-xl text-xs font-bold text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        onClick={() => setBulkOpen(true)}
+                        className="press px-4 py-2.5 rounded-xl text-sm font-bold bg-linear-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white shadow-lg shadow-emerald-600/25 transition flex items-center gap-2"
+                      >
+                        <i className="fa-solid fa-money-bill-transfer"></i>
+                        Bayar sekaligus
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* ALL HISTORY */}
                 <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
@@ -841,6 +985,37 @@ export default function WithdrawalsPage() {
               onSuccess={() => {
                 setApproveModal(null);
                 window.location.reload();
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Modal Bayar Sekaligus */}
+      {bulkOpen && selectedRows.length > 0 && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 shadow-2xl max-h-[95vh] overflow-y-auto custom-scrollbar">
+            <div className="flex justify-between items-center mb-5 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <i className="fa-solid fa-layer-group text-base"></i>
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900 dark:text-white">Bayar Sekaligus</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Satu transfer & satu bukti per rekening</p>
+                </div>
+              </div>
+              <button onClick={() => setBulkOpen(false)} className="text-slate-400 hover:text-slate-900 dark:hover:text-white p-2 rounded-lg">
+                <i className="fa-solid fa-xmark text-lg"></i>
+              </button>
+            </div>
+            <BulkPayModal
+              items={selectedRows}
+              onClose={() => setBulkOpen(false)}
+              onDone={() => {
+                setBulkOpen(false);
+                setSelected(new Set());
+                setTimeout(() => window.location.reload(), 900);
               }}
             />
           </div>
