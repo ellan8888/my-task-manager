@@ -59,6 +59,8 @@ type BotState = {
     server_mode?: "own" | "friend" | "public";
     ps_host?: string;
     ps_code?: string;
+    items?: { name: string; qty: number }[];
+    items_at?: number | null;
     error?: string;
   };
   catalog?: { ok?: boolean; at?: number; new?: { name: string; at: number }[] };
@@ -711,6 +713,13 @@ function StockView({ st, now }: { st: BotState | null; now: number }) {
               </p>
               <p className="text-[11px] text-slate-500">{st.cal?.ps_code ? `kode ${st.cal.ps_code}` : "kode belum ada"}{st.cal?.area ? ` · ${st.cal.area}` : ""}</p>
             </div>
+            {(st.cal?.items || []).map((it) => (
+              <div key={it.name} className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+                <p className="text-[11px] font-semibold text-slate-500">{it.name}</p>
+                <p className="text-xl font-black tabular-nums">{it.qty.toLocaleString("id-ID")}</p>
+                <p className="text-[11px] text-slate-500">dibaca saat trade {ago(st.cal?.items_at, now)}</p>
+              </div>
+            ))}
           </div>
         </div>
       ) : null}
