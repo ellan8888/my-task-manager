@@ -10,6 +10,7 @@ import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { SkeletonList } from "@/app/components/Skeleton";
 import { EmptyState } from "@/app/components/ui";
 import { downloadReportPdf } from "./reportPdf";
+import { currencyAmount, shortAmount } from "@/lib/currencyAmount";
 
 type Product = {
   product_id: number;
@@ -112,6 +113,8 @@ export default function RestockPage() {
 function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: number) => void; reload: () => void }) {
   const [form, setForm] = useState<{ p: Product; kind: "restock" | "set" } | null>(null);
   const [report, setReport] = useState(false);
+  const [pool, setPool] = useState(false);
+  const currencyProducts = data.products.filter((p) => /^currency/i.test(String(p.type_name || "")) && currencyAmount(p.name));
   const noCost = data.products.filter((p) => p.avg_cost == null);
   const names = useMemo(() => new Map(data.products.map((p) => [p.product_id, p.name])), [data.products]);
 
@@ -143,6 +146,15 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
         >
           <i className="fa-solid fa-file-pdf mr-2 text-rose-500"></i>Rekap PDF
         </button>
+        {currencyProducts.length > 0 && (
+          <button
+            onClick={() => setPool((v) => !v)}
+            aria-expanded={pool}
+            className="press px-4 py-2 rounded-xl text-sm font-bold bg-violet-600 hover:bg-violet-700 text-white shadow-md shadow-violet-600/30"
+          >
+            <i className="fa-solid fa-coins mr-2"></i>Beli currency sekaligus
+          </button>
+        )}
       </div>
 
       {report && (
@@ -265,6 +277,19 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
           </table>
         </div>
       </div>
+
+      {pool && (
+        <PoolForm
+          gameId={data.game_id!}
+          products={currencyProducts}
+          rate={data.rate}
+          onClose={() => setPool(false)}
+          onSaved={() => {
+            setPool(false);
+            reload();
+          }}
+        />
+      )}
 
       {form && (
         <RestockForm
@@ -540,6 +565,172 @@ function RestockForm({
       <div className="mt-4 flex gap-2">
         <button disabled={busy || !valid} onClick={save} className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold disabled:opacity-40">
           {busy ? <i className="fa-solid fa-spinner fa-spin"></i> : kind === "set" ? "Simpan modal" : "Catat restock"}
+        </button>
+        <button onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-500">
+          Batal
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Beli currency sekaligus ─────────────────────────────────────────────
+// Satu pembelian besar (mis. 100M Yen) → modal semua nominal dagangan Currency dihitung dari modal per 1 Yen.
+function PoolForm({
+  gameId,
+  products,
+  rate,
+  onClose,
+  onSaved,
+}: {
+  gameId: number;
+  products: Product[];
+  rate: Data["rate"];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const unit = (String(products[0]?.name || "").replace(/^[\d.,]+\s*(k|rb|ribu|m|jt|juta|b|miliar)?\s*/i, "").trim() || "unit");
+  const [bought, setBought] = useState("");
+  const [price, setPrice] = useState("");
+  const [currency, setCurrency] = useState<"IDR" | "USDT">("IDR");
+  const [avgMode, setAvgMode] = useState(false); // rata-rata dengan saldo lama
+  const [before, setBefore] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const n = currencyAmount(bought) || 0;
+  const pr = parseNum(price, currency);
+  const totalIdr = price.trim() && Number.isFinite(pr) ? (currency === "USDT" ? (rate ? pr * rate.idr : null) : pr) : null;
+  const perUnit = totalIdr != null && n > 0 ? totalIdr / n : null;
+  const items = products
+    .map((p) => ({ p, amount: currencyAmount(p.name)! }))
+    .sort((a, b) => a.amount - b.amount);
+  const ref = [...items].filter((x) => x.p.avg_cost != null).sort((a, b) => b.amount - a.amount)[0];
+  const oldPer = ref ? Number(ref.p.avg_cost) / ref.amount : null;
+  const bal = currencyAmount(before) || 0;
+  const newPer = perUnit == null ? null : avgMode && bal > 0 && oldPer != null ? (bal * oldPer + n * perUnit) / (bal + n) : perUnit;
+  const valid = newPer != null && n > 0;
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/jual-item/restock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "pool", game_id: gameId, bought: n, price: pr, currency, balance_before: avgMode ? bal : 0, note }),
+      }).then((x) => x.json());
+      if (!r.success) throw new Error(r.message || "Belum tersimpan");
+      toast.success(`Modal ${r.updated} dagangan ${unit} diperbarui`);
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`${card} p-4 md:p-5 border-violet-300 dark:border-violet-500/40`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-bold text-slate-800 dark:text-slate-100">Beli {unit} sekaligus</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Isi total {unit} yang dibeli dan harga totalnya. Modal semua nominal ({items.map((x) => shortAmount(x.amount)).join(", ")}) dihitung
+            otomatis dari modal per 1 {unit}.
+          </p>
+        </div>
+        <button onClick={onClose} className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Tutup">
+          <i className="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <span className="block">{unit} dibeli</span>
+          <input value={bought} onChange={(e) => setBought(e.target.value)} placeholder="mis. 100M" className={`${input} w-36`} />
+        </label>
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <span className="block">Harga total</span>
+          <input value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.,]/g, ""))} inputMode="decimal" placeholder={currency === "IDR" ? "mis. 150.000" : "mis. 8,5"} className={`${input} w-36`} />
+        </label>
+        <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+          {(["IDR", "USDT"] as const).map((c) => (
+            <button
+              key={c}
+              onClick={() => setCurrency(c)}
+              className={`px-3 py-2 rounded-lg ${currency === c ? "bg-white dark:bg-slate-950 shadow-sm text-slate-900 dark:text-white" : "text-slate-500"}`}
+            >
+              {c === "IDR" ? "Rupiah" : "USDT"}
+            </button>
+          ))}
+        </div>
+        <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1 flex-1 min-w-[160px]">
+          <span className="block">Catatan (boleh kosong)</span>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="mis. beli dari supplier A" className={`${input} w-full`} />
+        </label>
+      </div>
+
+      <label className="mt-3 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+        <input type="checkbox" checked={avgMode} onChange={(e) => setAvgMode(e.target.checked)} className="accent-violet-600" disabled={oldPer == null} />
+        Rata-rata dengan {unit} lama di akun
+        {oldPer == null && <span className="text-slate-400">(belum ada modal lama)</span>}
+      </label>
+      {avgMode && (
+        <label className="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+          <span className="block">{unit} di akun sebelum beli</span>
+          <input value={before} onChange={(e) => setBefore(e.target.value)} placeholder="mis. 20M" className={`${input} w-36`} />
+        </label>
+      )}
+
+      {n > 0 && (
+        <p className="mt-3 text-sm">
+          <span className="text-slate-500">Dibaca: </span>
+          <b className="tabular-nums">{n.toLocaleString("id-ID")} {unit}</b>
+          {newPer != null && (
+            <>
+              <span className="text-slate-500"> · modal per 1M: </span>
+              <b className="tabular-nums text-violet-700 dark:text-violet-300">{rp(newPer * 1e6, 2)}</b>
+            </>
+          )}
+          {currency === "USDT" && rate && <span className="text-[11px] text-slate-500"> (kurs Rp{Math.round(rate.idr).toLocaleString("id-ID")})</span>}
+          {currency === "USDT" && !rate && <span className="text-amber-600"> Menunggu kurs USDT…</span>}
+        </p>
+      )}
+
+      {newPer != null && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="text-sm">
+            <thead>
+              <tr className="text-[11px] text-slate-500 text-left">
+                <th className="font-semibold pr-6 py-1">Dagangan</th>
+                <th className="font-semibold pr-6 py-1 text-right">Modal sekarang</th>
+                <th className="font-semibold pr-6 py-1 text-right">Modal baru</th>
+                <th className="font-semibold py-1 text-right">Untung / unit</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map(({ p, amount }) => {
+                const after = newPer * amount;
+                const net = p.price == null ? null : Number(p.price) * 0.88 - after;
+                return (
+                  <tr key={p.product_id}>
+                    <td className="pr-6 py-1 font-semibold">{p.name}</td>
+                    <td className="pr-6 py-1 text-right tabular-nums text-slate-500">{p.avg_cost == null ? "—" : rp(Number(p.avg_cost), 2)}</td>
+                    <td className="pr-6 py-1 text-right tabular-nums font-bold">{rp(after, 2)}</td>
+                    <td className={`py-1 text-right tabular-nums ${net == null ? "" : tone(net)}`}>{net == null ? "—" : rp(net, 2)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="text-[11px] text-slate-500 mt-1">Untung / unit = harga jual setelah pajak 12% − modal baru.</p>
+        </div>
+      )}
+
+      <div className="mt-4 flex gap-2">
+        <button disabled={busy || !valid} onClick={save} className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold disabled:opacity-40">
+          {busy ? <i className="fa-solid fa-spinner fa-spin"></i> : `Simpan modal ${items.length} dagangan`}
         </button>
         <button onClick={onClose} className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-500">
           Batal

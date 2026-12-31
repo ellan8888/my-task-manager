@@ -13,6 +13,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getSession, isSuperadmin } from "@/lib/auth";
 import { lockOrderCosts, movingAverage } from "@/lib/itemProfit";
 import { usdtRate } from "@/lib/usdtRate";
+import { currencyAmount, shortAmount } from "@/lib/currencyAmount";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -168,6 +169,7 @@ export async function POST(req: Request) {
   const g = guard(req);
   if (g.err) return g.err;
   const b = await req.json().catch(() => ({}));
+  if (b.kind === "pool") return poolRestock(b, g.s!.username);
   const id = Number(b.product_id);
   if (!Number.isSafeInteger(id) || id <= 0) return fail("Produk tidak valid");
   const kind = b.kind === "set" ? "set" : "restock";
@@ -226,6 +228,76 @@ export async function POST(req: Request) {
     .eq("product_id", id);
   await lockOrderCosts().catch(() => 0);
   return NextResponse.json({ success: true, restock: rec });
+}
+
+// Beli currency sekaligus (mis. 100M Yen): modal per 1 unit mata uang → modal SEMUA dagangan Currency game itu
+//   { kind: "pool", game_id, bought, price (total), currency, balance_before?, note? }
+//   balance_before > 0 → dirata-rata dengan modal lama: (saldo × modal lama + dibeli × harga) ÷ (saldo + dibeli)
+async function poolRestock(b: Record<string, unknown>, user: string) {
+  const gameId = Number(b.game_id);
+  const bought = Math.round(Number(b.bought));
+  const total = Number(b.price);
+  const currency = b.currency === "USDT" ? "USDT" : "IDR";
+  const before = Math.max(0, Math.round(Number(b.balance_before) || 0));
+  if (!Number.isSafeInteger(gameId) || gameId <= 0) return fail("Game tidak valid");
+  if (!Number.isFinite(bought) || bought <= 0 || bought > 1e15) return fail("Jumlah dibeli tidak valid");
+  if (!Number.isFinite(total) || total < 0 || total > 1e12) return fail("Harga total tidak valid");
+  const { data: rows } = await supabaseAdmin
+    .from("item_own_products")
+    .select("product_id, game_id, name, type_name, stock, avg_cost")
+    .eq("game_id", gameId)
+    .eq("active", true);
+  const list = (rows || [])
+    .filter((o) => /^currency\b/i.test(String(o.type_name || "").trim()))
+    .map((o) => ({ ...o, amount: currencyAmount(o.name) }))
+    .filter((o): o is typeof o & { amount: number } => !!o.amount);
+  if (!list.length) return fail("Tidak ada dagangan Currency dengan jumlah di namanya (mis. \"1M Yen\") di game ini");
+  let rate: number | null = null;
+  if (currency === "USDT") {
+    try {
+      rate = (await usdtRate()).idr;
+    } catch {
+      return fail("Kurs USDT tidak terbaca — coba lagi atau isi dalam Rupiah", 502);
+    }
+  }
+  const perUnit = (currency === "USDT" ? total * rate! : total) / bought; // Rupiah per 1 unit mata uang
+  // modal lama per 1 unit: dari nominal terbesar yang sudah punya modal
+  const ref = [...list].filter((o) => o.avg_cost != null).sort((a, z) => z.amount - a.amount)[0];
+  const oldPer = ref ? Number(ref.avg_cost) / ref.amount : null;
+  const newPer = before > 0 && oldPer != null ? (before * oldPer + bought * perUnit) / (before + bought) : perUnit;
+  const now = new Date().toISOString();
+  const note =
+    `Beli ${shortAmount(bought)} sekaligus · ${currency === "USDT" ? `${total} USDT` : `Rp${Math.round(total).toLocaleString("id-ID")}`}` +
+    (typeof b.note === "string" && b.note.trim() ? ` · ${b.note.trim().slice(0, 120)}` : "");
+  const recs = list.map((o) => {
+    const after = Math.round(newPer * o.amount * 100) / 100;
+    return {
+      product_id: o.product_id,
+      game_id: o.game_id,
+      product_name: o.name,
+      kind: "set",
+      qty: 0,
+      price: after,
+      currency: "IDR",
+      rate,
+      cost_idr: after,
+      stock_before: Number(o.stock) || 0,
+      avg_before: o.avg_cost == null ? null : Number(o.avg_cost),
+      avg_after: after,
+      note: note.slice(0, 200),
+      created_by: user,
+      created_at: now,
+    };
+  });
+  const { error } = await supabaseAdmin.from("item_restocks").insert(recs);
+  if (error) return fail(error.message, 500);
+  await Promise.all(
+    recs.map((r) =>
+      supabaseAdmin.from("item_own_products").update({ avg_cost: r.avg_after, avg_cost_at: now }).eq("product_id", r.product_id),
+    ),
+  );
+  await lockOrderCosts().catch(() => 0);
+  return NextResponse.json({ success: true, per_unit: newPer, updated: recs.length });
 }
 
 export async function DELETE(req: Request) {
