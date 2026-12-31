@@ -16,6 +16,7 @@ type Product = {
   game_id: number;
   game_name: string | null;
   name: string | null;
+  type_name?: string | null;
   price: number | null;
   stock: number | null;
   sold: number | null;
@@ -97,8 +98,8 @@ export default function RestockPage() {
       ) : !data.games.length ? (
         <EmptyState
           icon="fa-solid fa-boxes-stacked"
-          title="Belum ada dagangan item"
-          desc="Dagangan berjenis Item dibaca dari Tokoku oleh bot jual item tiap 10 menit."
+          title="Belum ada dagangan item / currency"
+          desc="Dagangan berjenis Item dan Currency dibaca dari Tokoku oleh bot jual item tiap 10 menit."
           color="amber"
         />
       ) : (
@@ -202,7 +203,12 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
                 return (
                   <tr key={p.product_id}>
                     <td className="px-4 py-3 min-w-[180px]">
-                      <p className="font-semibold text-slate-800 dark:text-slate-100">{p.name}</p>
+                      <p className="font-semibold text-slate-800 dark:text-slate-100">
+                        {p.name}
+                        {/^currency/i.test(String(p.type_name || "")) && (
+                          <span className="ml-2 align-middle rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">Currency</span>
+                        )}
+                      </p>
                       <p className="text-[11px] text-slate-500">{p.sold ?? 0} terjual total</p>
                     </td>
                     <td className={`px-3 py-3 text-right tabular-nums ${p.stock === 0 ? "text-rose-600 dark:text-rose-400 font-bold" : ""}`}>

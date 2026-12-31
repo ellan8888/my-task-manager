@@ -18,7 +18,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const fail = (message: string, status = 400) => NextResponse.json({ success: false, message }, { status });
-const isItem = (t: unknown) => /^item\b/i.test(String(t || "").trim());
+// Item & Currency (mis. Yen CALAMITY)
+const isItem = (t: unknown) => /^(item|currency)\b/i.test(String(t || "").trim());
 const WIB = 7 * 3600_000;
 const dayOf = (iso: string) => new Date(Date.parse(iso) + WIB).toISOString().slice(0, 10);
 
