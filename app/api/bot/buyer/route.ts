@@ -94,8 +94,9 @@ export async function GET(request: Request) {
         .not("delivered_at", "is", null)
         .order("delivered_at", { ascending: false })
         .limit(30);
+      const itemIds = new Set((items || []).map((r) => String(r.id).toUpperCase()));
       const rows = [
-        ...(data || []).map((r) => ({
+        ...(data || []).filter((r) => !itemIds.has(String(r.order_id || "").replace(/\s*\(.*\)$/, "").toUpperCase())).map((r) => ({
           id: String(r.id),
           order_id: r.order_id,
           product: r.product_title || null,
