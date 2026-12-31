@@ -85,16 +85,34 @@ export async function GET(request: Request) {
         .order("completed_at", { ascending: false })
         .limit(30);
       if (error) throw error;
-      return NextResponse.json({
-        success: true,
-        data: (data || []).map((r) => ({
+      // order item / currency (Jual Item: trade otomatis) tidak lewat income_log → diambil dari item_orders
+      const { data: items } = await supabaseAdmin
+        .from("item_orders")
+        .select("id, title, qty, game, delivered_at")
+        .eq("status", "delivered")
+        .eq("test", false)
+        .not("delivered_at", "is", null)
+        .order("delivered_at", { ascending: false })
+        .limit(30);
+      const rows = [
+        ...(data || []).map((r) => ({
           id: String(r.id),
           order_id: r.order_id,
           product: r.product_title || null,
           kind: isAkun(r.product_title) ? "akun" : "joki",
-          completed_at: r.completed_at,
+          completed_at: r.completed_at as string,
         })),
-      });
+        ...(items || []).map((r) => ({
+          id: `item:${r.id}`,
+          order_id: r.id,
+          product: `${r.title || "Item"}${Number(r.qty) > 1 ? ` ×${r.qty}` : ""}${r.game ? ` · ${r.game}` : ""}`,
+          kind: "item",
+          completed_at: r.delivered_at as string,
+        })),
+      ]
+        .sort((a, b) => Date.parse(b.completed_at || "") - Date.parse(a.completed_at || ""))
+        .slice(0, 40);
+      return NextResponse.json({ success: true, data: rows });
     }
 
     if (mode === "stats") {
