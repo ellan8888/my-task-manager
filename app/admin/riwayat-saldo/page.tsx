@@ -10,6 +10,7 @@ import AdminHeader from "@/app/components/AdminHeader";
 import RoleBadge from "@/app/components/RoleBadge";
 import { DatePicker, FieldLabel, SegmentedChoice } from "@/app/components/Pickers";
 import { useToast } from "@/app/components/ToastProvider";
+import { useConfirmAsync } from "@/app/components/ConfirmDialog";
 import { useCurrentUser } from "@/app/hooks/useCurrentUser";
 import { SkeletonPage } from "@/app/components/Skeleton";
 
@@ -27,6 +28,7 @@ type Kind =
   | "withdraw"
   | "code_purchase"
   | "refund"
+  | "order_refund"
   | "adjustment";
 
 type Item = {
@@ -37,6 +39,8 @@ type Item = {
   detail: string | null;
   order_id: string | null;
   ref_table: string | null;
+  ref_id?: string | null;
+  username?: string;
   created_by: string | null;
   created_at: string;
   balance_before: number;
@@ -49,6 +53,7 @@ type Item = {
     reject_reason: string | null;
     payment_proof_url: string | null;
   } | null;
+  refunded: boolean | null;
 };
 
 type Response = {
@@ -133,6 +138,7 @@ const KIND: Record<Kind, { icon: string; tone: keyof typeof TONES; label: string
   code_purchase: { icon: "fa-ticket", tone: "violet", label: "Beli code" },
   refund: { icon: "fa-rotate-left", tone: "emerald", label: "Pengembalian" },
   adjustment: { icon: "fa-sliders", tone: "amber", label: "Penyesuaian" },
+  order_refund: { icon: "fa-rotate-left", tone: "rose", label: "Refund order" },
 };
 
 const WD_STATUS: Record<string, { label: string; icon: string; cls: string }> = {
@@ -451,7 +457,7 @@ export default function RiwayatSaldoPage() {
                         </div>
                         <div className="bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                           {list.map((it) => (
-                            <LedgerRow key={it.id} item={it} />
+                            <LedgerRow key={it.id} item={it} canRefund={isEllan} onChanged={load} />
                           ))}
                         </div>
                       </section>
@@ -527,8 +533,46 @@ function SummaryTile({
   );
 }
 
-function LedgerRow({ item }: { item: Item }) {
+function LedgerRow({ item, canRefund, onChanged }: { item: Item; canRefund: boolean; onChanged: () => void }) {
+  const toast = useToast();
+  const { confirm, confirmDialog } = useConfirmAsync();
+  const [busy, setBusy] = useState(false);
   const k = KIND[item.kind] || { icon: "fa-circle", tone: "slate" as const, label: item.kind };
+  // tombol Refund hanya di baris pendapatan asli (penjualan akun / jokian / pindahan) yang belum di-refund
+  const refundable = canRefund && item.refunded === false && ["income_akun", "income_joki", "moved_in"].includes(item.kind);
+  const undoable = canRefund && item.refunded === true && item.kind === "order_refund" && item.amount < 0;
+  const act = async (action: "refund" | "unrefund") => {
+    const ok = await confirm(
+      action === "refund"
+        ? {
+            title: "Refund order ini?",
+            message: `Pendapatan ${item.order_id || ""} sebesar ${rupiah(Math.abs(item.amount))} dikurangi dari saldo ${cap(item.username || "")}. Bisa dibatalkan nanti.`,
+            variant: "danger",
+            confirmText: "Refund",
+          }
+        : {
+            title: "Batalkan refund?",
+            message: `Pendapatan ${item.order_id || ""} sebesar ${rupiah(Math.abs(item.amount))} dikembalikan ke saldo ${cap(item.username || "")}.`,
+            confirmText: "Batalkan refund",
+          },
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const r = await fetch("/api/saldo/riwayat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, income_id: item.ref_id }),
+      }).then((x) => x.json());
+      if (!r.success) throw new Error(r.message || "Gagal");
+      toast.success(action === "refund" ? "Order di-refund — saldo dikurangi" : "Refund dibatalkan — saldo dikembalikan");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const isIn = item.amount > 0;
   const wd = item.kind === "withdraw" || item.kind === "code_purchase" ? item.withdrawal : null;
   const status = wd ? WD_STATUS[wd.status] : null;
@@ -587,7 +631,34 @@ function LedgerRow({ item }: { item: Item }) {
               Kotor {rupiah(item.fee.gross)} · fee {item.fee.percent}% {rupiah(item.fee.fee)}
             </span>
           )}
-          {item.kind === "adjustment" && item.created_by && (
+          {item.refunded && item.kind !== "order_refund" && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-bold text-[10px] bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+              <i className="fa-solid fa-rotate-left text-[9px]"></i>
+              Sudah di-refund
+            </span>
+          )}
+          {refundable && (
+            <button
+              onClick={() => act("refund")}
+              disabled={busy}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] border border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-500/10 disabled:opacity-50"
+              title="Order ini di-refund pembeli: kurangi pendapatannya dari saldo"
+            >
+              <i className={`fa-solid ${busy ? "fa-spinner fa-spin" : "fa-rotate-left"} text-[9px]`}></i>
+              Refund
+            </button>
+          )}
+          {undoable && (
+            <button
+              onClick={() => act("unrefund")}
+              disabled={busy}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] border border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 disabled:opacity-50"
+            >
+              <i className={`fa-solid ${busy ? "fa-spinner fa-spin" : "fa-arrow-rotate-right"} text-[9px]`}></i>
+              Batalkan refund
+            </button>
+          )}
+          {(item.kind === "adjustment" || item.kind === "order_refund") && item.created_by && (
             <span className="inline-flex items-center gap-1">
               <i className="fa-solid fa-user-pen text-[9px]"></i>
               oleh {cap(item.created_by)}
@@ -612,6 +683,7 @@ function LedgerRow({ item }: { item: Item }) {
           <span className="font-bold text-slate-600 dark:text-slate-300">{(item.balance_after < 0 ? "−" : "") + rupiah(item.balance_after)}</span>
         </div>
       </div>
+      {confirmDialog}
     </div>
   );
 }

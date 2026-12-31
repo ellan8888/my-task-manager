@@ -7,6 +7,9 @@
 //
 //   POST { username, amount, reason }   — penyesuaian manual, khusus Ellan
 //        amount + = tambah saldo, − = kurangi saldo
+//   POST { action: "refund" | "unrefund", income_id, note? } — order di-refund pembeli (khusus Ellan):
+//        pendapatan order itu dinolkan → saldo pemilik/penjoki berkurang otomatis (ledger "order_refund");
+//        "unrefund" mengembalikannya.
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { canSeeFee, getSession } from "@/lib/auth";
@@ -31,6 +34,8 @@ type Enriched = LedgerRow & {
     reject_reason: string | null;
     payment_proof_url: string | null;
   } | null;
+  /** baris pendapatan (income_log): true = sudah di-refund; null = bukan pendapatan order */
+  refunded: boolean | null;
 };
 
 export async function GET(req: Request) {
@@ -112,6 +117,11 @@ export async function GET(req: Request) {
     ? page.filter((r) => r.ref_table === "income_log" && r.kind.startsWith("income_")).map((r) => r.ref_id!)
     : [];
   const wdIds = page.filter((r) => r.ref_table === "withdrawals").map((r) => r.ref_id!);
+  const incIds = [...new Set(page.filter((r) => r.ref_table === "income_log" && r.ref_id).map((r) => r.ref_id!))];
+  const { data: incRows } = incIds.length
+    ? await supabaseAdmin.from("income_log").select("id, refunded_at").in("id", incIds)
+    : { data: [] as { id: number; refunded_at: string | null }[] };
+  const refundedMap = new Map((incRows || []).map((r) => [String(r.id), !!r.refunded_at]));
 
   const [feeRes, wdRes] = await Promise.all([
     incomeIds.length
@@ -133,6 +143,7 @@ export async function GET(req: Request) {
     const w = r.ref_table === "withdrawals" && r.ref_id ? wdMap.get(r.ref_id) : undefined;
     return {
       ...r,
+      refunded: r.ref_table === "income_log" && r.ref_id && refundedMap.has(r.ref_id) ? refundedMap.get(r.ref_id)! : null,
       fee: showFee && f && Number(f.fee_amount) > 0 ? { gross: Number(f.gross_amount), fee: Number(f.fee_amount), percent: Number(f.fee_percent) } : null,
       withdrawal: w
         ? {
@@ -166,11 +177,47 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, message: "Penyesuaian saldo khusus Ellan" }, { status: 403 });
   }
 
-  let body: { username?: string; amount?: number; reason?: string };
+  let body: { username?: string; amount?: number; reason?: string; action?: string; income_id?: number | string; note?: string };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ success: false, message: "Data tidak valid" }, { status: 400 });
+  }
+
+  if (body.action === "refund" || body.action === "unrefund") {
+    const id = Number(body.income_id);
+    if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ success: false, message: "Pendapatan tidak valid" }, { status: 400 });
+    const { data: inc } = await supabaseAdmin
+      .from("income_log")
+      .select("id, amount, refunded_at, refund_amount")
+      .eq("id", id)
+      .maybeSingle();
+    if (!inc) return NextResponse.json({ success: false, message: "Pendapatan tidak ditemukan" }, { status: 404 });
+    if (body.action === "refund") {
+      if (inc.refunded_at) return NextResponse.json({ success: false, message: "Order ini sudah di-refund" }, { status: 409 });
+      if (!Number(inc.amount)) return NextResponse.json({ success: false, message: "Pendapatan order ini 0 — tidak ada yang dikurangi" }, { status: 400 });
+      // amount dinolkan bersamaan dengan refunded_at → trigger ledger mencatat "order_refund" −amount
+      const { error } = await supabaseAdmin
+        .from("income_log")
+        .update({
+          refunded_at: new Date().toISOString(),
+          refunded_by: session.username.toLowerCase(),
+          refund_amount: inc.amount,
+          refund_note: String(body.note || "").trim().slice(0, 200) || null,
+          amount: 0,
+        })
+        .eq("id", id)
+        .is("refunded_at", null);
+      if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    } else {
+      if (!inc.refunded_at) return NextResponse.json({ success: false, message: "Order ini belum di-refund" }, { status: 409 });
+      const { error } = await supabaseAdmin
+        .from("income_log")
+        .update({ refunded_at: null, refunded_by: null, refund_note: null, amount: inc.refund_amount ?? 0, refund_amount: null })
+        .eq("id", id);
+      if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ success: true });
   }
 
   const username = String(body.username || "").toLowerCase().trim();
