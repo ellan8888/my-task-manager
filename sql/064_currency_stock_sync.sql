@@ -1,0 +1,1 @@
+-- 064: sinkron stok mata uang — item_price_jobs.target_stock, item_stock_sync. Diterapkan lewat migrasi Supabase 064. Logika: lib/currencyStock.ts.

@@ -28,6 +28,18 @@ type Product = {
   pool: string;
   factor: number;
 };
+type SyncLast = {
+  available: number;
+  record_left: number | null;
+  pending: number;
+  pending_left: number;
+  account_yen: number | null;
+  account_at: string | null;
+  targets: { product_id: number; name: string | null; amount: number; stock: number | null; target: number }[];
+  jobs: number;
+  note?: string;
+  at?: string;
+};
 type Lot = { id: number; pool: string; source: string; qty_in: number; qty_left: number; unit_cost: number; note: string | null; created_at: string };
 type Restock = {
   id: number;
@@ -55,6 +67,7 @@ type Data = {
   products: Product[];
   restocks: Restock[];
   lots: Record<string, Lot[]>;
+  stock_sync: { enabled: boolean; last: SyncLast | null } | null;
   fifo_since: string;
   profit: { today: Sum; d7: Sum; d30: Sum; days: Day[] };
   rate: { idr: number; source: string } | null;
@@ -186,6 +199,10 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
           gameName={data.games.find((g) => g.game_id === data.game_id)?.game_name || ""}
           onClose={() => setReport(false)}
         />
+      )}
+
+      {currencyProducts.length > 0 && data.game_id && (
+        <StockSyncCard gameId={data.game_id} sync={data.stock_sync} onChanged={reload} />
       )}
 
       {/* untung */}
@@ -607,6 +624,85 @@ function RestockForm({
           Batal
         </button>
       </div>
+    </div>
+  );
+}
+
+// ── Sinkron stok mata uang: stok semua nominal di Itemku = Yen tersedia ÷ isi nominal ──
+function StockSyncCard({ gameId, sync, onChanged }: { gameId: number; sync: Data["stock_sync"]; onChanged: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const on = !!sync?.enabled;
+  const l = sync?.last;
+  const call = async (body: Record<string, unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      const j = await fetch("/api/jual-item/stock-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ game_id: gameId, ...body }),
+      }).then((r) => r.json());
+      if (!j.success) throw new Error(j.message || "Gagal");
+      toast.success(ok);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`${card} p-4`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+          <input
+            type="checkbox"
+            className="accent-violet-600"
+            checked={on}
+            disabled={busy}
+            onChange={(e) => call({ enabled: e.target.checked }, e.target.checked ? "Sinkron stok nyala" : "Sinkron stok mati")}
+          />
+          <i className="fa-solid fa-arrows-rotate text-violet-600"></i>
+          Sinkron stok semua nominal di Itemku
+        </label>
+        {on && (
+          <button disabled={busy} onClick={() => call({}, "Stok dihitung ulang")} className="text-xs font-semibold text-violet-600 hover:underline dark:text-violet-400">
+            Hitung ulang sekarang
+          </button>
+        )}
+        {l?.at && <span className="ml-auto text-xs text-slate-400">diperbarui {new Date(l.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</span>}
+      </div>
+      {!on ? (
+        <p className="mt-2 text-xs text-slate-500">Mati: stok tiap nominal hanya berkurang saat nominal itu sendiri terjual.</p>
+      ) : l ? (
+        <>
+          <p className="mt-2 text-sm text-slate-700 dark:text-slate-200">
+            Tersedia <b className="tabular-nums">{shortAmount(l.available)}</b>
+            <span className="text-slate-500">
+              {" "}
+              = yang terkecil dari catatan {l.record_left == null ? "—" : shortAmount(l.record_left)} dan akun{" "}
+              {l.account_yen == null ? "— (belum terbaca)" : shortAmount(l.account_yen)}, setelah order antre{" "}
+              {shortAmount(l.pending)}
+              {l.pending !== l.pending_left ? ` (sisa dikirim ${shortAmount(l.pending_left)})` : ""}
+            </span>
+          </p>
+          {l.note && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">{l.note}</p>}
+          {l.targets?.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              {[...l.targets]
+                .sort((a, b) => a.amount - b.amount)
+                .map((t) => (
+                  <span key={t.product_id} className="rounded-lg bg-slate-100 px-2 py-1 tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    {t.name}: <b>{t.target}</b>
+                    {t.stock != null && Number(t.stock) !== t.target && <span className="text-slate-400"> (di Itemku {t.stock})</span>}
+                  </span>
+                ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="mt-2 text-xs text-slate-500">Belum dihitung — tekan Hitung ulang sekarang.</p>
+      )}
     </div>
   );
 }

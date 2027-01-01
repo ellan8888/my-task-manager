@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const stale = new Date(Date.now() - 3 * 60_000).toISOString();
   const { data } = await supabaseAdmin
     .from("item_price_jobs")
-    .select("id, kind, product_id, game_id, product_name, new_price, stock_delta, status, started_at")
+    .select("id, kind, product_id, game_id, product_name, new_price, stock_delta, target_stock, status, started_at")
     .or(`status.eq.pending,and(status.eq.running,started_at.lt.${stale})`)
     .order("created_at", { ascending: true })
     .limit(5);
@@ -44,6 +44,7 @@ export async function GET(req: Request) {
       name: j.product_name,
       price: j.new_price == null ? null : Number(j.new_price),
       stock_delta: j.stock_delta,
+      target_stock: j.target_stock == null ? null : Number(j.target_stock),
     })),
   });
 }

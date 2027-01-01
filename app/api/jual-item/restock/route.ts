@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getSession, isSuperadmin } from "@/lib/auth";
+import { syncCurrencyStock } from "@/lib/currencyStock";
 import { FIFO_SINCE, addLot, currentUnitCost, lockOrderCosts, poolLeft, poolOf, refreshPoolCost, replacePool } from "@/lib/itemProfit";
 import { usdtRate } from "@/lib/usdtRate";
 import { currencyAmount, shortAmount } from "@/lib/currencyAmount";
@@ -154,6 +155,7 @@ export async function GET(req: Request) {
       );
   };
 
+  const { data: syncRow } = await supabaseAdmin.from("item_stock_sync").select("enabled, last").eq("pool", `cur:${gameId}`).maybeSingle();
   // lot modal FIFO yang masih ada (urut tertua dulu) — per dagangan, mata uang per game
   const pools = [...new Set(products.map((p) => poolOf(p).pool))];
   const { data: lotRows } = pools.length
@@ -173,6 +175,7 @@ export async function GET(req: Request) {
     games: gameList,
     game_id: gameId,
     fifo_since: FIFO_SINCE,
+    stock_sync: syncRow ? { enabled: syncRow.enabled, last: syncRow.last } : null,
     lots: lotsByPool,
     products: products.map((p) => ({ ...p, ...poolOf(p), today: perProduct.get(Number(p.product_id)) || null })),
     restocks: restocks || [],
@@ -260,7 +263,8 @@ export async function POST(req: Request) {
   await lockOrderCosts().catch(() => 0);
   // stok di Itemku ikut ditambah (harga jual tidak berubah) — dikerjakan tokoku-bot lewat antrean ubah dagangan
   let stockJob: number | null = null;
-  if (kind === "restock" && b.add_stock === true && qty > 0) {
+  const curSync = pool.startsWith("cur:") && p.game_id ? await syncCurrencyStock(Number(p.game_id)).catch(() => null) : null;
+  if (!curSync && kind === "restock" && b.add_stock === true && qty > 0) {
     const { data: j } = await supabaseAdmin
       .from("item_price_jobs")
       .insert({ kind: "stock", product_id: id, game_id: p.game_id, product_name: p.name, stock_delta: qty, created_by: g.s!.username })
@@ -343,8 +347,11 @@ async function poolRestock(b: Record<string, unknown>, user: string) {
   await refreshPoolCost(pool);
   await lockOrderCosts().catch(() => 0);
   // stok di Itemku: tiap nominal + (Yen dibeli ÷ isi nominal) — berapa kali nominal itu bisa dibeli dari pembelian ini
+  // Sinkron stok mata uang nyala → stok semua nominal diatur ulang dari Yen tersedia (lib/currencyStock), bukan ditambah
   let stockJobs = 0;
-  if (b.add_stock === true) {
+  const synced = await syncCurrencyStock(gameId).catch(() => null);
+  if (synced) stockJobs = synced.jobs;
+  else if (b.add_stock === true) {
     const jobs = list
       .map((o) => ({ o, delta: Math.floor(bought / o.amount) }))
       .filter((x) => x.delta > 0)

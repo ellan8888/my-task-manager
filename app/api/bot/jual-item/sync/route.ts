@@ -8,6 +8,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
 import { notify } from "@/lib/notify";
 import { lockOrderCosts } from "@/lib/itemProfit";
+import { syncAllCurrencyStock } from "@/lib/currencyStock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ success: false, message: "body tidak valid" }, { status: 400 });
   const now = new Date().toISOString();
+  let ordersChanged = false;
 
   // 1. order
   const incoming: InOrder[] = Array.isArray(body.orders) ? body.orders.slice(0, 200) : [];
@@ -67,6 +69,7 @@ export async function POST(req: Request) {
 
     // modal order yang baru terkirim dikunci (untung harian di halaman Restock)
     if (rows.some((r) => r.status === "delivered")) await lockOrderCosts().catch(() => 0);
+    ordersChanged = rows.some((r) => prev.get(r.id as string) !== r.status);
 
     const fresh = rows.filter((r) => r.status && ALERT[r.status] && prev.get(r.id as string) !== r.status && !r.test);
     if (fresh.length) {
@@ -86,6 +89,8 @@ export async function POST(req: Request) {
   if (body.state && typeof body.state === "object") {
     await supabaseAdmin.from("item_bot_state").upsert({ id: 1, state: body.state, updated_at: now }, { onConflict: "id" });
   }
+  // stok Itemku semua nominal mata uang (Yen) mengikuti Yen yang benar-benar tersedia (lib/currencyStock)
+  if (ordersChanged || body.state) await syncAllCurrencyStock({ force: ordersChanged }).catch(() => []);
 
   // 2b. kurs USDT dari PC (server tidak bisa membaca Indodax langsung)
   const fx = body.fx && typeof body.fx === "object" ? (body.fx as Record<string, unknown>) : null;
