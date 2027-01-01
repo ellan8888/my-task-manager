@@ -161,6 +161,24 @@ function MarketInner() {
     return () => clearTimeout(t);
   }, [loadJobs]);
   const busyJobs = jobs.some((j) => j.status === "pending" || j.status === "running");
+  const toast = useToast();
+  const queuePrice = useCallback(
+    async (own: Own, price: number, from?: string) => {
+      try {
+        const j = await fetch("/api/jual-item/price", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product_id: own.product_id, price }),
+        }).then((r) => r.json());
+        if (!j.success) throw new Error(j.message || "Gagal");
+        toast.success(`${own.name}: harga → ${rp(price)}${from ? ` (ikuti ${from} −1)` : ""} — dikerjakan bot`);
+        loadJobs();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [toast, loadJobs],
+  );
   useEffect(() => {
     if (!busyJobs) return;
     const t = setInterval(() => {
@@ -510,6 +528,13 @@ function MarketInner() {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {rows.map((r) => {
                       const ch = r.last_change;
+                      // "−1": harga toko ini dikurangi Rp1 untuk dagangan kita (paket beda isi → lewat harga per satuan)
+                      const mine0 = g.mine[0];
+                      const ownRow = mine0 ? g.rows.find((x) => Number(x.product_id) === Number(mine0.product_id)) : undefined;
+                      const f = ownRow && ownRow.price && ownRow.unit_price ? Number(ownRow.price) / Number(ownRow.unit_price) : 1;
+                      const follow = !r.is_own && mine0 && r.unit_price != null ? Math.max(1, Math.round(Number(r.unit_price) * f) - 1) : null;
+                      const pj = mine0 ? jobs.find((j) => Number(j.product_id) === Number(mine0.product_id)) : undefined;
+                      const jobBusy = !!pj && (pj.status === "pending" || pj.status === "running");
                       const up = ch && ch.to !== null && ch.from !== null && ch.to > ch.from;
                       return (
                         <tr key={r.product_id} className={r.is_own ? "bg-emerald-50 dark:bg-emerald-500/10" : ""}>
@@ -561,6 +586,16 @@ function MarketInner() {
                               </span>
                             ) : (
                               <span className="text-slate-400">tetap</span>
+                            )}
+                            {follow !== null && mine0 && (
+                              <button
+                                disabled={jobBusy || Number(mine0.price) === follow}
+                                onClick={() => queuePrice(mine0, follow, r.shop || "toko ini")}
+                                title={`Ubah harga ${mine0.name} ke ${rp(follow)} (harga ${r.shop || "toko ini"} −1)`}
+                                className="press mt-1 ml-auto flex w-fit items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-40"
+                              >
+                                <i className="fa-solid fa-arrow-trend-down text-[10px]"></i>−1 → {rp(follow)}
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -642,17 +677,6 @@ function PriceBox({
         <p className="text-xs font-bold text-slate-700 dark:text-slate-200 mr-auto">
           Harga {own.name}: <span className="tabular-nums">{rp(cur)}</span>
         </p>
-        {target !== null && (
-          <button
-            disabled={busy || !!working || same}
-            onClick={() => send(target)}
-            title={cheapest ? `Pesaing termurah: ${cheapest.shop || "?"} ${rp(cheapest.price)}` : ""}
-            className="press px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-40"
-          >
-            <i className="fa-solid fa-arrow-trend-down mr-1.5"></i>
-            {same ? "Sudah −1 dari termurah" : `Ikuti −1 → ${rp(target)}`}
-          </button>
-        )}
         <input
           value={val}
           onChange={(e) => setVal(e.target.value.replace(/[^\d]/g, ""))}
@@ -670,13 +694,16 @@ function PriceBox({
           Simpan
         </button>
       </div>
-      {target !== null && cheapest && (
-        <p className="text-[11px] text-slate-500 mt-1">
-          Termurah: <b>{cheapest.shop || "toko ?"}</b> {rp(cheapest.price)}
-          {cheapest.unit_qty && cheapest.unit_qty > 1 ? ` (${cheapest.unit_qty.toLocaleString("id-ID")})` : ""} · bersih kita setelah diubah{" "}
-          <b>{rp(net(target))}</b>
-        </p>
-      )}
+      <p className="text-[11px] text-slate-500 mt-1">
+        Pilih toko di tabel di bawah lalu tekan <b>−1</b> untuk mengikuti harganya dikurangi Rp1
+        {target !== null && cheapest && !same ? (
+          <>
+            {" "}
+            · termurah sekarang <b>{cheapest.shop || "toko ?"}</b> {rp(cheapest.price)}
+          </>
+        ) : null}
+        .
+      </p>
       {job && job.status !== "replaced" && (
         <p
           className={`text-[11px] mt-1 font-semibold ${
