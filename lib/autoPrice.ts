@@ -6,6 +6,7 @@
 //     minimum = modal FIFO ÷ porsi bersih (Item 87%, Currency 94% — potongan Itemku, dibulatkan ke atas) → harga bersih
 //               tidak pernah di bawah modal. Target di bawah minimum → dipakai minimum.
 //     naik juga: pesaing yang lebih murah hilang / naik → harga kita ikut naik ke termurah berikutnya −1.
+//     harga tidak wajar (< ½ minimum, biasanya salah baca isi paket) tidak diikuti.
 //     rem     : maksimal max_per_hour perubahan per jam; tercapai → ditahan sampai 1 jam sejak perubahan pertama + notif.
 //     simulasi: (live = false) keputusan dicatat & dikirim ke Discord, harga Itemku tidak diubah (sim_price dipakai
 //               sebagai "harga kita" berikutnya supaya simulasinya berjalan seperti sungguhan).
@@ -149,9 +150,14 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
         shopKey(l.shop) !== "allan ch store",
     )
     .sort((a, b) => Number(a.unit_price) - Number(b.unit_price));
+  // harga tidak wajar (< setengah harga minimum) biasanya salah baca isi paket dari judul (mis. "1000K P Coin" Rp761,
+  // "x75 Mutation") → tidak diikuti, supaya harga kita tidak terseret ke minimum karena data yang keliru
+  const odd = rivals.filter((l) => Number(l.unit_price) * f < floor * 0.5);
+  if (odd.length) rivals.splice(0, rivals.length, ...rivals.filter((l) => !odd.includes(l)));
+  const oddNote = odd.length ? ` · ${odd.length} harga tidak wajar diabaikan (${odd.map((l) => l.shop || "?").slice(0, 3).join(", ")})` : "";
   const current = rule.live ? Number(own.price) : Number(rule.sim_price ?? own.price);
   const base = { floor, current, live: rule.live };
-  if (!key || !rivals.length) return setLast({ ...base, status: "tetap", reason: "tidak ada pesaing untuk diikuti" });
+  if (!key || !rivals.length) return setLast({ ...base, status: "tetap", reason: "tidak ada pesaing untuk diikuti" + oddNote });
 
   const top = rivals[0];
   const follow = Math.max(1, Math.round(Number(top.unit_price) * f) - 1);
@@ -162,7 +168,7 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
   const last = { ...base, target, shop, shop_price: shopPrice, at_floor: atFloor };
 
   if (target === current) {
-    return setLast({ ...last, status: "tetap", reason: atFloor ? "sudah di harga minimum (modal)" : `sudah ${shop} −1` });
+    return setLast({ ...last, status: "tetap", reason: (atFloor ? "sudah di harga minimum (modal)" : `sudah ${shop} −1`) + oddNote });
   }
   if (rule.paused_until && Date.parse(rule.paused_until) > now) {
     return setLast({ ...last, status: "rem", reason: `ditahan rem sampai ${new Date(rule.paused_until).toISOString()}` });
@@ -253,7 +259,7 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
     }).catch(() => {});
   }
   return setLast(
-    { ...last, status: action, reason: note, job_id: jobId },
+    { ...last, status: action, reason: note + oddNote, job_id: jobId },
     rule.live ? {} : { sim_price: target },
   );
 }
