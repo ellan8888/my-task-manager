@@ -24,6 +24,7 @@ export async function GET(req: Request) {
   let q = supabaseAdmin
     .from("item_price_jobs")
     .select("id, product_id, game_id, product_name, old_price, new_price, status, message, created_by, created_at, done_at")
+    .eq("kind", "price")
     .order("created_at", { ascending: false })
     .limit(100);
   if (Number.isSafeInteger(gameId) && gameId > 0) q = q.eq("game_id", gameId);
@@ -51,6 +52,7 @@ export async function POST(req: Request) {
     .from("item_price_jobs")
     .update({ status: "replaced", done_at: new Date().toISOString(), message: "diganti perintah baru" })
     .eq("product_id", id)
+    .eq("kind", "price")
     .eq("status", "pending");
   const { data, error } = await supabaseAdmin
     .from("item_price_jobs")

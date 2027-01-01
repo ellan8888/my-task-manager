@@ -227,7 +227,17 @@ export async function POST(req: Request) {
     .update({ avg_cost: Math.round(avgAfter * 100) / 100, avg_cost_at: now })
     .eq("product_id", id);
   await lockOrderCosts().catch(() => 0);
-  return NextResponse.json({ success: true, restock: rec });
+  // stok di Itemku ikut ditambah (harga jual tidak berubah) — dikerjakan tokoku-bot lewat antrean ubah dagangan
+  let stockJob: number | null = null;
+  if (kind === "restock" && b.add_stock === true && qty > 0) {
+    const { data: j } = await supabaseAdmin
+      .from("item_price_jobs")
+      .insert({ kind: "stock", product_id: id, game_id: p.game_id, product_name: p.name, stock_delta: qty, created_by: g.s!.username })
+      .select("id")
+      .single();
+    stockJob = j?.id ?? null;
+  }
+  return NextResponse.json({ success: true, restock: rec, stock_job: stockJob });
 }
 
 // Beli currency sekaligus (mis. 100M Yen): modal per 1 unit mata uang → modal SEMUA dagangan Currency game itu

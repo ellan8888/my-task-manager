@@ -455,6 +455,7 @@ function RestockForm({
   const [total, setTotal] = useState(false); // harga diisi total, bukan per unit
   const [currency, setCurrency] = useState<"IDR" | "USDT">("IDR");
   const [stock, setStock] = useState(String(p.stock ?? 0));
+  const [addStock, setAddStock] = useState(true); // stok di Itemku ikut ditambah (harga jual tetap)
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -474,10 +475,12 @@ function RestockForm({
       const r = await fetch("/api/jual-item/restock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product_id: p.product_id, kind, qty: q, price: per, currency, stock_before: st, note }),
+        body: JSON.stringify({ product_id: p.product_id, kind, qty: q, price: per, currency, stock_before: st, note, add_stock: kind === "restock" && addStock }),
       }).then((x) => x.json());
       if (!r.success) throw new Error(r.message || "Belum tersimpan");
-      toast.success(kind === "set" ? "Modal disimpan" : "Restock dicatat");
+      toast.success(
+        kind === "set" ? "Modal disimpan" : r.stock_job ? `Restock dicatat — stok Itemku +${q} dikerjakan bot` : "Restock dicatat",
+      );
       onSaved();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -536,6 +539,12 @@ function RestockForm({
           <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
             <span className="block">Stok sebelum restock</span>
             <input value={stock} onChange={(e) => setStock(e.target.value.replace(/\D/g, ""))} inputMode="numeric" className={`${input} w-28`} />
+          </label>
+        )}
+        {kind === "restock" && (
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 self-center cursor-pointer">
+            <input type="checkbox" checked={addStock} onChange={(e) => setAddStock(e.target.checked)} className="accent-violet-600" />
+            Tambah stok di Itemku{q > 0 ? ` (+${q.toLocaleString("id-ID")})` : ""}
           </label>
         )}
         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1 flex-1 min-w-[160px]">

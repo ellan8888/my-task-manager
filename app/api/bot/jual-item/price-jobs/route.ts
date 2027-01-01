@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const stale = new Date(Date.now() - 3 * 60_000).toISOString();
   const { data } = await supabaseAdmin
     .from("item_price_jobs")
-    .select("id, product_id, game_id, product_name, new_price, status, started_at")
+    .select("id, kind, product_id, game_id, product_name, new_price, stock_delta, status, started_at")
     .or(`status.eq.pending,and(status.eq.running,started_at.lt.${stale})`)
     .order("created_at", { ascending: true })
     .limit(5);
@@ -26,7 +26,15 @@ export async function GET(req: Request) {
   }
   return NextResponse.json({
     success: true,
-    data: jobs.map((j) => ({ id: j.id, product_id: j.product_id, game_id: j.game_id, name: j.product_name, price: Number(j.new_price) })),
+    data: jobs.map((j) => ({
+      id: j.id,
+      kind: j.kind || "price",
+      product_id: j.product_id,
+      game_id: j.game_id,
+      name: j.product_name,
+      price: j.new_price == null ? null : Number(j.new_price),
+      stock_delta: j.stock_delta,
+    })),
   });
 }
 
@@ -41,12 +49,15 @@ export async function POST(req: Request) {
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = { status: ok ? "done" : "failed", done_at: now, message: String(b.message || "").slice(0, 300) || null };
   if (b.old_price != null && Number.isFinite(Number(b.old_price))) patch.old_price = Number(b.old_price);
+  if (b.old_stock != null && Number.isFinite(Number(b.old_stock))) patch.old_stock = Number(b.old_stock);
+  if (b.stock != null && Number.isFinite(Number(b.stock))) patch.new_stock = Number(b.stock);
   await supabaseAdmin.from("item_price_jobs").update(patch).eq("id", id);
   if (ok) {
-    const price = Number.isFinite(Number(b.price)) ? Number(b.price) : Number(job.new_price);
-    const up: Record<string, unknown> = { price };
+    const up: Record<string, unknown> = {};
+    const price = b.price != null && Number.isFinite(Number(b.price)) ? Number(b.price) : job.new_price != null ? Number(job.new_price) : null;
+    if (price != null) up.price = price;
     if (b.stock != null && Number.isFinite(Number(b.stock))) up.stock = Number(b.stock);
-    await supabaseAdmin.from("item_own_products").update(up).eq("product_id", job.product_id);
+    if (Object.keys(up).length) await supabaseAdmin.from("item_own_products").update(up).eq("product_id", job.product_id);
   }
   return NextResponse.json({ success: true });
 }
