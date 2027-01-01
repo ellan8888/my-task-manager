@@ -604,6 +604,7 @@ function PoolForm({
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState<"IDR" | "USDT">("IDR");
   const [avgMode, setAvgMode] = useState(false); // rata-rata dengan saldo lama
+  const [addStock, setAddStock] = useState(true); // stok Itemku tiap nominal + (dibeli ÷ isi nominal)
   const [before, setBefore] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -627,10 +628,10 @@ function PoolForm({
       const r = await fetch("/api/jual-item/restock", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "pool", game_id: gameId, bought: n, price: pr, currency, balance_before: avgMode ? bal : 0, note }),
+        body: JSON.stringify({ kind: "pool", game_id: gameId, bought: n, price: pr, currency, balance_before: avgMode ? bal : 0, note, add_stock: addStock }),
       }).then((x) => x.json());
       if (!r.success) throw new Error(r.message || "Belum tersimpan");
-      toast.success(`Modal ${r.updated} dagangan ${unit} diperbarui`);
+      toast.success(`Modal ${r.updated} dagangan ${unit} diperbarui${r.stock_jobs ? ` — stok Itemku ${r.stock_jobs} dagangan ditambah oleh bot` : ""}`);
       onSaved();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -685,6 +686,10 @@ function PoolForm({
         Rata-rata dengan {unit} lama di akun
         {oldPer == null && <span className="text-slate-400">(belum ada modal lama)</span>}
       </label>
+      <label className="mt-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+        <input type="checkbox" checked={addStock} onChange={(e) => setAddStock(e.target.checked)} className="accent-violet-600" />
+        Tambah stok di Itemku (tiap nominal + berapa kali bisa dibeli dari {unit} ini, harga jual tetap)
+      </label>
       {avgMode && (
         <label className="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
           <span className="block">{unit} di akun sebelum beli</span>
@@ -715,7 +720,8 @@ function PoolForm({
                 <th className="font-semibold pr-6 py-1">Dagangan</th>
                 <th className="font-semibold pr-6 py-1 text-right">Modal sekarang</th>
                 <th className="font-semibold pr-6 py-1 text-right">Modal baru</th>
-                <th className="font-semibold py-1 text-right">Untung / unit</th>
+                <th className="font-semibold pr-6 py-1 text-right">Untung / unit</th>
+                {addStock && <th className="font-semibold py-1 text-right">+Stok Itemku</th>}
               </tr>
             </thead>
             <tbody>
@@ -727,7 +733,12 @@ function PoolForm({
                     <td className="pr-6 py-1 font-semibold">{p.name}</td>
                     <td className="pr-6 py-1 text-right tabular-nums text-slate-500">{p.avg_cost == null ? "—" : rp(Number(p.avg_cost), 2)}</td>
                     <td className="pr-6 py-1 text-right tabular-nums font-bold">{rp(after, 2)}</td>
-                    <td className={`py-1 text-right tabular-nums ${net == null ? "" : tone(net)}`}>{net == null ? "—" : rp(net, 2)}</td>
+                    <td className={`pr-6 py-1 text-right tabular-nums ${net == null ? "" : tone(net)}`}>{net == null ? "—" : rp(net, 2)}</td>
+                    {addStock && (
+                      <td className="py-1 text-right tabular-nums font-semibold text-violet-700 dark:text-violet-300">
+                        +{Math.floor(n / amount).toLocaleString("id-ID")}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

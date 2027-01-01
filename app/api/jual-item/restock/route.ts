@@ -307,7 +307,19 @@ async function poolRestock(b: Record<string, unknown>, user: string) {
     ),
   );
   await lockOrderCosts().catch(() => 0);
-  return NextResponse.json({ success: true, per_unit: newPer, updated: recs.length });
+  // stok di Itemku: tiap nominal + (Yen dibeli ÷ isi nominal) — berapa kali nominal itu bisa dibeli dari pembelian ini
+  let stockJobs = 0;
+  if (b.add_stock === true) {
+    const jobs = list
+      .map((o) => ({ o, delta: Math.floor(bought / o.amount) }))
+      .filter((x) => x.delta > 0)
+      .map(({ o, delta }) => ({ kind: "stock", product_id: o.product_id, game_id: o.game_id, product_name: o.name, stock_delta: delta, created_by: user }));
+    if (jobs.length) {
+      const { error: je } = await supabaseAdmin.from("item_price_jobs").insert(jobs);
+      if (!je) stockJobs = jobs.length;
+    }
+  }
+  return NextResponse.json({ success: true, per_unit: newPer, updated: recs.length, stock_jobs: stockJobs });
 }
 
 export async function DELETE(req: Request) {
