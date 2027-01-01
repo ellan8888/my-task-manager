@@ -804,32 +804,13 @@ function AutoPanel({
             onChange={(e) =>
               onSave(
                 { product_id: own.product_id, enabled: e.target.checked },
-                e.target.checked ? `Auto harga ${own.name} nyala${live ? "" : " (simulasi)"}` : `Auto harga ${own.name} mati`,
+                e.target.checked ? `Auto harga ${own.name} nyala — harga Itemku diubah otomatis` : `Auto harga ${own.name} mati`,
               )
             }
           />
           <i className="fa-solid fa-robot text-violet-600"></i>
           Auto harga{g_mineLabel(own)}
         </label>
-        {on && (
-          <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-            {[false, true].map((v) => (
-              <button
-                key={String(v)}
-                onClick={() =>
-                  v !== live &&
-                  onSave(
-                    { product_id: own.product_id, live: v },
-                    v ? "Mode sungguhan: harga Itemku akan diubah otomatis" : "Kembali ke simulasi",
-                  )
-                }
-                className={`rounded-md px-2 py-1 font-semibold ${v === live ? (v ? "bg-violet-600 text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900") : "text-slate-500"}`}
-              >
-                {v ? "Sungguhan" : "Simulasi"}
-              </button>
-            ))}
-          </div>
-        )}
         <span className="text-slate-500">
           minimum <b className="tabular-nums text-slate-700 dark:text-slate-200">{floor == null ? "—" : rp(floor)}</b>
           {floor == null ? " (isi modal di Restock dulu)" : " (harga bersih = modal)"}

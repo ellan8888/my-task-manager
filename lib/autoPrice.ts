@@ -10,7 +10,7 @@
 //     naik juga: pesaing yang lebih murah hilang / naik → harga kita ikut naik ke termurah berikutnya −1.
 //     harga tidak wajar (< ½ minimum, biasanya salah baca isi paket) tidak diikuti.
 //     rem     : maksimal max_per_hour perubahan per jam; tercapai → ditahan sampai 1 jam sejak perubahan pertama + notif.
-//     simulasi: (live = false) keputusan dicatat & dikirim ke Discord, harga Itemku tidak diubah (sim_price dipakai
+//     simulasi (tidak dipakai lagi — auto selalu sungguhan sejak 1 Jan 2027): (live = false) keputusan dicatat & dikirim ke Discord, harga Itemku tidak diubah (sim_price dipakai
 //               sebagai "harga kita" berikutnya supaya simulasinya berjalan seperti sungguhan).
 //     sungguhan: antrean item_price_jobs (dikerjakan tokoku-bot, sama seperti tombol "−1" manual).
 import { supabaseAdmin } from "@/lib/supabaseAdmin";

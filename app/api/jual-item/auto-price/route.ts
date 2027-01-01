@@ -58,6 +58,7 @@ export async function POST(req: Request) {
   if (typeof b.enabled === "boolean") {
     row.enabled = b.enabled;
     if (b.enabled && !cur?.enabled) {
+      row.live = true; // tanpa simulasi: langsung mengubah harga Itemku
       row.paused_until = null;
       row.sim_price = null; // simulasi mulai dari harga sungguhan
     }
