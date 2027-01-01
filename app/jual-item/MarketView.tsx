@@ -138,6 +138,36 @@ function MarketInner() {
   const [now, setNow] = useState(0);
   const [onlyOurs, setOnlyOurs] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<PriceJob[]>([]);
+
+  // antrean ubah harga (dikerjakan tokoku-bot) — dicek ulang tiap 3 dtk selama ada yang belum selesai
+  const loadJobs = useCallback(async () => {
+    try {
+      const j = await fetch("/api/jual-item/price", { cache: "no-store" }).then((r) => r.json());
+      if (j.success)
+        setJobs(
+          ((j.data || []) as PriceJob[]).map((x) => ({
+            ...x,
+            new_price: Number(x.new_price),
+            old_price: x.old_price == null ? null : Number(x.old_price),
+          })),
+        );
+    } catch {
+      /* diam */
+    }
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(loadJobs, 0);
+    return () => clearTimeout(t);
+  }, [loadJobs]);
+  const busyJobs = jobs.some((j) => j.status === "pending" || j.status === "running");
+  useEffect(() => {
+    if (!busyJobs) return;
+    const t = setInterval(() => {
+      loadJobs();
+    }, 3000);
+    return () => clearInterval(t);
+  }, [busyJobs, loadJobs]);
 
   // game dari link (?game=…, mis. dibuka dari notifikasi)
   useEffect(() => {
@@ -159,6 +189,14 @@ function MarketInner() {
       /* coba lagi di putaran berikutnya */
     }
   }, [game]);
+
+  // harga berhasil diubah bot → muat ulang data (harga kita ikut baru)
+  const lastDone = jobs.find((j) => j.status === "done")?.id;
+  useEffect(() => {
+    if (!lastDone) return;
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [lastDone, load]);
 
   const pickGame = useCallback((g: string) => {
     setGame(g);
@@ -394,6 +432,24 @@ function MarketInner() {
                   <span className="text-[11px] font-semibold text-slate-400">tidak kita jual</span>
                 )}
               </div>
+              {g.mine.length > 0 &&
+                g.mine.map((o) => {
+                  const own = g.rows.find((r) => Number(r.product_id) === Number(o.product_id));
+                  // harga produk kita per 1 satuan kartu (paket beda isi → disetarakan lewat harga per satuan)
+                  const factor = own && own.price && own.unit_price ? Number(own.price) / Number(own.unit_price) : 1;
+                  const target =
+                    g.cheapest?.unit_price != null ? Math.max(1, Math.round(Number(g.cheapest.unit_price) * factor) - 1) : null;
+                  return (
+                    <PriceBox
+                      key={o.product_id}
+                      own={o}
+                      target={target}
+                      cheapest={g.cheapest}
+                      job={jobs.find((j) => Number(j.product_id) === Number(o.product_id)) || null}
+                      onQueued={loadJobs}
+                    />
+                  );
+                })}
               {g.topSeller?.sold_24h ? (
                 <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">
                   <i className="fa-solid fa-fire text-orange-500 mr-1"></i>
@@ -529,6 +585,120 @@ function MarketInner() {
 }
 
 // ── Kata cari satu dagangan kita (mode cari per item kita) ───────────────
+type PriceJob = {
+  id: number;
+  product_id: number;
+  old_price: number | null;
+  new_price: number;
+  status: "pending" | "running" | "done" | "failed" | "replaced";
+  message: string | null;
+  created_at: string;
+  done_at: string | null;
+};
+
+// Ubah harga dagangan kita dari Pasar: "Ikuti −1" (pesaing termurah dikurangi Rp1) atau harga sendiri.
+// Dikerjakan tokoku-bot di PC (Tokoku → PUT /product/{id}); status & hasilnya tampil di sini.
+function PriceBox({
+  own,
+  target,
+  cheapest,
+  job,
+  onQueued,
+}: {
+  own: Own;
+  target: number | null;
+  cheapest: Listing | null;
+  job: PriceJob | null;
+  onQueued: () => void;
+}) {
+  const toast = useToast();
+  const [val, setVal] = useState("");
+  const [busy, setBusy] = useState(false);
+  const cur = own.price == null ? null : Number(own.price);
+  const send = async (price: number) => {
+    if (!Number.isFinite(price) || price < 1) return toast.error("Harga tidak valid");
+    setBusy(true);
+    try {
+      const j = await fetch("/api/jual-item/price", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id: own.product_id, price }),
+      }).then((r) => r.json());
+      if (!j.success) throw new Error(j.message || "Gagal");
+      toast.success(`${own.name}: harga diubah ke ${rp(price)} — dikerjakan bot`);
+      setVal("");
+      onQueued();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const working = job && (job.status === "pending" || job.status === "running");
+  const same = target !== null && cur !== null && target === cur;
+  return (
+    <div className="mt-3 rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/60 dark:bg-violet-500/5 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-bold text-slate-700 dark:text-slate-200 mr-auto">
+          Harga {own.name}: <span className="tabular-nums">{rp(cur)}</span>
+        </p>
+        {target !== null && (
+          <button
+            disabled={busy || !!working || same}
+            onClick={() => send(target)}
+            title={cheapest ? `Pesaing termurah: ${cheapest.shop || "?"} ${rp(cheapest.price)}` : ""}
+            className="press px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-40"
+          >
+            <i className="fa-solid fa-arrow-trend-down mr-1.5"></i>
+            {same ? "Sudah −1 dari termurah" : `Ikuti −1 → ${rp(target)}`}
+          </button>
+        )}
+        <input
+          value={val}
+          onChange={(e) => setVal(e.target.value.replace(/[^\d]/g, ""))}
+          onKeyDown={(e) => e.key === "Enter" && val && send(Number(val))}
+          inputMode="numeric"
+          placeholder="harga lain"
+          aria-label={`Harga baru ${own.name}`}
+          className="w-28 px-2.5 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 tabular-nums"
+        />
+        <button
+          disabled={busy || !!working || !val}
+          onClick={() => send(Number(val))}
+          className="press px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-40"
+        >
+          Simpan
+        </button>
+      </div>
+      {target !== null && cheapest && (
+        <p className="text-[11px] text-slate-500 mt-1">
+          Termurah: <b>{cheapest.shop || "toko ?"}</b> {rp(cheapest.price)}
+          {cheapest.unit_qty && cheapest.unit_qty > 1 ? ` (${cheapest.unit_qty.toLocaleString("id-ID")})` : ""} · bersih kita setelah diubah{" "}
+          <b>{rp(net(target))}</b>
+        </p>
+      )}
+      {job && job.status !== "replaced" && (
+        <p
+          className={`text-[11px] mt-1 font-semibold ${
+            job.status === "failed" ? "text-rose-600 dark:text-rose-400" : job.status === "done" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
+          }`}
+        >
+          {job.status === "pending" && <><i className="fa-solid fa-hourglass-half mr-1"></i>Menunggu bot… → {rp(job.new_price)}</>}
+          {job.status === "running" && <><i className="fa-solid fa-spinner fa-spin mr-1"></i>Bot mengubah harga → {rp(job.new_price)}</>}
+          {job.status === "done" && (
+            <>
+              <i className="fa-solid fa-check mr-1"></i>
+              {job.old_price != null ? `${rp(job.old_price)} → ` : ""}
+              {rp(job.new_price)} · {new Date(job.done_at || job.created_at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+            </>
+          )}
+          {job.status === "failed" && <><i className="fa-solid fa-triangle-exclamation mr-1"></i>Gagal ubah ke {rp(job.new_price)}: {job.message || "?"}</>}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function KeywordEdit({ own, onSaved }: { own: Own; onSaved: () => void }) {
   const toast = useToast();
   const auto = String(own.name || "").split("|")[0].trim();
