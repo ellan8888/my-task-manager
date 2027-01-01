@@ -11,7 +11,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getSession, isSuperadmin } from "@/lib/auth";
-import { lockOrderCosts, movingAverage } from "@/lib/itemProfit";
+import { FIFO_SINCE, addLot, currentUnitCost, lockOrderCosts, poolLeft, poolOf, refreshPoolCost, replacePool } from "@/lib/itemProfit";
 import { usdtRate } from "@/lib/usdtRate";
 import { currencyAmount, shortAmount } from "@/lib/currencyAmount";
 
@@ -154,11 +154,27 @@ export async function GET(req: Request) {
       );
   };
 
+  // lot modal FIFO yang masih ada (urut tertua dulu) — per dagangan, mata uang per game
+  const pools = [...new Set(products.map((p) => poolOf(p).pool))];
+  const { data: lotRows } = pools.length
+    ? await supabaseAdmin
+        .from("item_cost_lots")
+        .select("id, pool, source, qty_in, qty_left, unit_cost, note, created_at")
+        .in("pool", pools)
+        .gt("qty_left", 0)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+    : { data: [] as Record<string, unknown>[] };
+  const lotsByPool: Record<string, unknown[]> = {};
+  for (const l of lotRows || []) (lotsByPool[String(l.pool)] ||= []).push(l);
+
   return NextResponse.json({
     success: true,
     games: gameList,
     game_id: gameId,
-    products: products.map((p) => ({ ...p, today: perProduct.get(Number(p.product_id)) || null })),
+    fifo_since: FIFO_SINCE,
+    lots: lotsByPool,
+    products: products.map((p) => ({ ...p, ...poolOf(p), today: perProduct.get(Number(p.product_id)) || null })),
     restocks: restocks || [],
     profit: { today: sum(1), d7: sum(7), d30: sum(30), days: dayList },
     rate,
@@ -181,10 +197,11 @@ export async function POST(req: Request) {
 
   const { data: p } = await supabaseAdmin
     .from("item_own_products")
-    .select("product_id, game_id, name, stock, avg_cost")
+    .select("product_id, game_id, name, type_name, stock, avg_cost")
     .eq("product_id", id)
     .maybeSingle();
   if (!p) return fail("Dagangan tidak ditemukan", 404);
+  const { pool, factor } = poolOf(p);
 
   let rate: number | null = null;
   if (currency === "USDT") {
@@ -197,7 +214,14 @@ export async function POST(req: Request) {
   const costIdr = currency === "USDT" ? price * rate! : price;
   const stockBefore = b.stock_before != null && b.stock_before !== "" ? Math.max(0, Math.round(Number(b.stock_before))) : Number(p.stock) || 0;
   const avgBefore = p.avg_cost == null ? null : Number(p.avg_cost);
-  const avgAfter = kind === "set" ? costIdr : movingAverage(stockBefore, avgBefore, qty, costIdr);
+  // FIFO: restock = lot baru (modal lot lama tidak berubah); "Atur modal" = sisa lot diganti satu lot modal baru.
+  // Dagangan tanpa lot sama sekali (belum pernah dicatat) → stok sebelum restock jadi lot awal bermodal lama.
+  if (kind === "restock" && avgBefore != null && stockBefore > 0 && (await poolLeft(pool)) === 0) {
+    const { count } = await supabaseAdmin.from("item_cost_lots").select("id", { count: "exact", head: true }).eq("pool", pool);
+    if (!count) await addLot({ pool, product_id: pool.startsWith("p:") ? id : null, game_id: p.game_id, source: "opening", qty: stockBefore * factor, unit_cost: avgBefore / factor, note: "stok sebelum restock pertama" });
+  }
+  const curUnit = await currentUnitCost(pool);
+  const avgAfter = kind === "set" ? costIdr : curUnit != null ? curUnit * factor : costIdr;
   const now = new Date().toISOString();
 
   const { data: rec, error } = await supabaseAdmin
@@ -222,10 +246,17 @@ export async function POST(req: Request) {
     .select("*")
     .single();
   if (error) return fail(error.message, 500);
-  await supabaseAdmin
-    .from("item_own_products")
-    .update({ avg_cost: Math.round(avgAfter * 100) / 100, avg_cost_at: now })
-    .eq("product_id", id);
+  const info = { product_id: pool.startsWith("p:") ? id : null, game_id: p.game_id, restock_id: rec.id as number };
+  if (kind === "set") {
+    const left = await poolLeft(pool);
+    const qtyUnits = pool.startsWith("p:") ? stockBefore : left;          // mata uang: semua sisa pool dapat modal baru
+    const lotId = await replacePool(pool, qtyUnits, costIdr / factor, { ...info, note: "atur modal" });
+    if (lotId) await supabaseAdmin.from("item_restocks").update({ lot_id: lotId }).eq("id", rec.id);
+  } else {
+    const lotId = await addLot({ pool, source: "restock", qty: qty * factor, unit_cost: costIdr / factor, note: rec.note, created_at: now, ...info });
+    if (lotId) await supabaseAdmin.from("item_restocks").update({ lot_id: lotId }).eq("id", rec.id);
+  }
+  await refreshPoolCost(pool);
   await lockOrderCosts().catch(() => 0);
   // stok di Itemku ikut ditambah (harga jual tidak berubah) — dikerjakan tokoku-bot lewat antrean ubah dagangan
   let stockJob: number | null = null;
@@ -301,11 +332,15 @@ async function poolRestock(b: Record<string, unknown>, user: string) {
   });
   const { error } = await supabaseAdmin.from("item_restocks").insert(recs);
   if (error) return fail(error.message, 500);
-  await Promise.all(
-    recs.map((r) =>
-      supabaseAdmin.from("item_own_products").update({ avg_cost: r.avg_after, avg_cost_at: now }).eq("product_id", r.product_id),
-    ),
-  );
+  // FIFO: satu lot untuk pool mata uang game ini (unit = 1 Yen). Belum ada lot & saldo lama diisi → saldo lama
+  // jadi lot awal bermodal lama lebih dulu.
+  const pool = `cur:${gameId}`;
+  const { count } = await supabaseAdmin.from("item_cost_lots").select("id", { count: "exact", head: true }).eq("pool", pool);
+  if (!count && before > 0 && oldPer != null)
+    await addLot({ pool, game_id: gameId, source: "opening", qty: before, unit_cost: oldPer, note: "saldo sebelum pembelian pertama" });
+  const lotId = await addLot({ pool, game_id: gameId, source: "pool", qty: bought, unit_cost: perUnit, note, created_at: now });
+  if (lotId) await supabaseAdmin.from("item_restocks").update({ lot_id: lotId }).eq("created_at", now).eq("game_id", gameId).eq("note", note.slice(0, 200));
+  await refreshPoolCost(pool);
   await lockOrderCosts().catch(() => 0);
   // stok di Itemku: tiap nominal + (Yen dibeli ÷ isi nominal) — berapa kali nominal itu bisa dibeli dari pembelian ini
   let stockJobs = 0;
@@ -327,7 +362,7 @@ export async function DELETE(req: Request) {
   if (g.err) return g.err;
   const rid = Number(new URL(req.url).searchParams.get("id"));
   if (!Number.isSafeInteger(rid) || rid <= 0) return fail("id wajib");
-  const { data: r } = await supabaseAdmin.from("item_restocks").select("id, product_id, avg_before").eq("id", rid).maybeSingle();
+  const { data: r } = await supabaseAdmin.from("item_restocks").select("id, product_id, avg_before, lot_id").eq("id", rid).maybeSingle();
   if (!r) return fail("Catatan tidak ditemukan", 404);
   const { data: last } = await supabaseAdmin
     .from("item_restocks")
@@ -337,7 +372,20 @@ export async function DELETE(req: Request) {
     .limit(1)
     .maybeSingle();
   if (last?.id !== rid) return fail("Hanya catatan terakhir dagangan ini yang bisa dibatalkan");
+  // FIFO: lot dari catatan ini ikut dihapus — hanya kalau belum ada yang terjual dari lot itu.
+  const { data: lots } = r.lot_id
+    ? await supabaseAdmin.from("item_cost_lots").select("id, pool, qty_in, qty_left, source").eq("id", r.lot_id)
+    : { data: [] as { id: number; pool: string; qty_in: number; qty_left: number; source: string }[] };
+  if ((lots || []).some((l) => l.source === "set")) return fail("Catatan \"Atur modal\" tidak bisa dibatalkan — atur modal lagi dengan angka yang benar");
+  if ((lots || []).some((l) => Number(l.qty_left) < Number(l.qty_in)))
+    return fail("Sebagian stok restock ini sudah terjual — tidak bisa dibatalkan");
+  if (lots?.length) await supabaseAdmin.from("item_cost_lots").delete().in("id", lots.map((l) => l.id));
+  if (lots?.length) await supabaseAdmin.from("item_restocks").delete().eq("lot_id", r.lot_id); // beli sekaligus: semua baris pembelian itu
   await supabaseAdmin.from("item_restocks").delete().eq("id", rid);
+  if (lots?.length) {
+    for (const pool of new Set(lots.map((l) => l.pool as string))) await refreshPoolCost(pool);
+    return NextResponse.json({ success: true });
+  }
   await supabaseAdmin
     .from("item_own_products")
     .update({ avg_cost: r.avg_before, avg_cost_at: new Date().toISOString() })

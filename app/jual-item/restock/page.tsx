@@ -25,7 +25,10 @@ type Product = {
   avg_cost_at: string | null;
   updated_at: string;
   today: { qty: number; income: number; cost: number; profit: number; no_cost: number } | null;
+  pool: string;
+  factor: number;
 };
+type Lot = { id: number; pool: string; source: string; qty_in: number; qty_left: number; unit_cost: number; note: string | null; created_at: string };
 type Restock = {
   id: number;
   product_id: number;
@@ -51,11 +54,31 @@ type Data = {
   game_id: number | null;
   products: Product[];
   restocks: Restock[];
+  lots: Record<string, Lot[]>;
+  fifo_since: string;
   profit: { today: Sum; d7: Sum; d30: Sum; days: Day[] };
   rate: { idr: number; source: string } | null;
 };
 
 const FEE = 0.12;
+
+/** Lot modal FIFO satu dagangan: "30 sisa @Rp1.000 · 100 @Rp2.000" (mata uang: jumlah & modal per nominal ini). */
+function LotLine({ p, lots }: { p: Product; lots: Lot[] | undefined }) {
+  if (!lots?.length) return null;
+  const f = Number(p.factor) || 1;
+  const fmtQty = (q: number) => (f > 1 ? shortAmount(q) : q.toLocaleString("id-ID"));
+  return (
+    <span className="mt-1 block text-[11px] font-normal text-slate-500 leading-relaxed" title="Lot modal (FIFO): yang paling kiri terjual duluan">
+      {lots.slice(0, 3).map((l, i) => (
+        <span key={l.id} className={i === 0 ? "text-slate-700 dark:text-slate-300" : ""}>
+          {i > 0 && " · "}
+          {fmtQty(Number(l.qty_left))} @{rp(Number(l.unit_cost) * f, 2)}
+        </span>
+      ))}
+      {lots.length > 3 && ` · +${lots.length - 3} lot`}
+    </span>
+  );
+}
 const rp = (n: number | null | undefined, frac = 0) =>
   n == null ? "-" : (n < 0 ? "−" : "") + "Rp" + Math.abs(n).toLocaleString("id-ID", { maximumFractionDigits: frac });
 const usdt = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: n < 1 ? 4 : 2 }) + " USDT";
@@ -202,7 +225,7 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
                 <th className="font-semibold px-4 py-2.5">Dagangan</th>
                 <th className="font-semibold px-3 py-2.5 text-right">Stok</th>
                 <th className="font-semibold px-3 py-2.5 text-right">Harga jual</th>
-                <th className="font-semibold px-3 py-2.5 text-right">Modal rata-rata</th>
+                <th className="font-semibold px-3 py-2.5 text-right" title="FIFO: stok yang dibeli duluan terjual duluan">Modal (FIFO)</th>
                 <th className="font-semibold px-3 py-2.5 text-right">Untung / unit</th>
                 <th className="font-semibold px-3 py-2.5 text-right">Hari ini</th>
                 <th className="px-4 py-2.5"></th>
@@ -237,6 +260,7 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
                         <>
                           <b>{rp(Number(p.avg_cost), 2)}</b>
                           {data.rate && <span className="block text-[11px] text-teal-700 dark:text-teal-400">≈ {usdt(Number(p.avg_cost) / data.rate.idr)}</span>}
+                          <LotLine p={p} lots={data.lots?.[p.pool]} />
                         </>
                       )}
                     </td>
@@ -282,6 +306,7 @@ function Body({ data, onPickGame, reload }: { data: Data; onPickGame: (id: numbe
         <PoolForm
           gameId={data.game_id!}
           products={currencyProducts}
+          lots={data.lots?.[`cur:${data.game_id}`]}
           rate={data.rate}
           onClose={() => setPool(false)}
           onSaved={() => {
@@ -465,8 +490,8 @@ function RestockForm({
   const costIdr = Number.isFinite(per) && price.trim() ? (currency === "USDT" ? (rate ? per * rate.idr : null) : per) : null;
   const st = Math.max(0, Math.round(Number(stock) || 0));
   const avg = p.avg_cost == null ? null : Number(p.avg_cost);
-  const after =
-    costIdr == null ? null : kind === "set" ? costIdr : avg == null || st === 0 ? (q > 0 ? costIdr : avg) : (st * avg + q * costIdr) / (st + q);
+  // FIFO: restock tidak mengubah modal yang sedang dijual (kecuali belum ada modal); atur modal = langsung modal baru
+  const after = costIdr == null ? null : kind === "set" ? costIdr : avg == null ? costIdr : avg;
   const valid = costIdr != null && costIdr >= 0 && (kind === "set" || q > 0);
 
   const save = async () => {
@@ -499,7 +524,7 @@ function RestockForm({
           <p className="text-xs text-slate-500 mt-0.5">
             {kind === "set"
               ? "Modal per unit untuk stok yang ada sekarang. Dipakai kalau belum pernah mencatat restock, atau untuk membetulkan modal."
-              : "Modal rata-rata baru dihitung dari stok sekarang dan barang yang baru dibeli. 1 unit = 1 unit dagangan di Tokoku."}
+              : "Dicatat sebagai lot baru (FIFO): stok lama terjual dulu dengan modal lamanya, baru setelah habis modal lot ini dipakai. 1 unit = 1 unit dagangan di Tokoku."}
           </p>
         </div>
         <button onClick={onClose} className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Tutup">
@@ -563,9 +588,12 @@ function RestockForm({
         )}
         {after != null && (
           <span>
-            <span className="text-slate-500">Modal rata-rata: </span>
-            {avg != null && <span className="tabular-nums text-slate-500">{rp(avg, 2)} → </span>}
+            <span className="text-slate-500">{kind === "set" ? "Modal: " : "Modal yang sedang dijual: "}</span>
+            {kind === "set" && avg != null && <span className="tabular-nums text-slate-500">{rp(avg, 2)} → </span>}
             <b className="tabular-nums text-violet-700 dark:text-violet-300">{rp(after, 2)}</b>
+            {kind === "restock" && avg != null && costIdr != null && (
+              <span className="text-[11px] text-slate-500"> (lot baru {rp(costIdr, 2)} dipakai setelah stok lama habis)</span>
+            )}
           </span>
         )}
         {currency === "USDT" && !rate && <span className="text-amber-600">Menunggu kurs USDT…</span>}
@@ -588,12 +616,14 @@ function RestockForm({
 function PoolForm({
   gameId,
   products,
+  lots,
   rate,
   onClose,
   onSaved,
 }: {
   gameId: number;
   products: Product[];
+  lots: Lot[] | undefined;
   rate: Data["rate"];
   onClose: () => void;
   onSaved: () => void;
@@ -603,7 +633,6 @@ function PoolForm({
   const [bought, setBought] = useState("");
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState<"IDR" | "USDT">("IDR");
-  const [avgMode, setAvgMode] = useState(false); // rata-rata dengan saldo lama
   const [addStock, setAddStock] = useState(true); // stok Itemku tiap nominal + (dibeli ÷ isi nominal)
   const [before, setBefore] = useState("");
   const [note, setNote] = useState("");
@@ -618,8 +647,11 @@ function PoolForm({
     .sort((a, b) => a.amount - b.amount);
   const ref = [...items].filter((x) => x.p.avg_cost != null).sort((a, b) => b.amount - a.amount)[0];
   const oldPer = ref ? Number(ref.p.avg_cost) / ref.amount : null;
+  // saldo lama hanya ditanya kalau game ini belum punya lot sama sekali (jadi lot awal bermodal lama)
+  const avgMode = !lots?.length && oldPer != null;
   const bal = currencyAmount(before) || 0;
-  const newPer = perUnit == null ? null : avgMode && bal > 0 && oldPer != null ? (bal * oldPer + n * perUnit) / (bal + n) : perUnit;
+  const newPer = perUnit; // modal lot baru per 1 unit mata uang
+  const curPer = lots?.length ? Number(lots[0].unit_cost) : oldPer; // lot tertua = modal yang sedang dijual
   const valid = newPer != null && n > 0;
 
   const save = async () => {
@@ -681,18 +713,17 @@ function PoolForm({
         </label>
       </div>
 
-      <label className="mt-3 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-        <input type="checkbox" checked={avgMode} onChange={(e) => setAvgMode(e.target.checked)} className="accent-violet-600" disabled={oldPer == null} />
-        Rata-rata dengan {unit} lama di akun
-        {oldPer == null && <span className="text-slate-400">(belum ada modal lama)</span>}
-      </label>
+      <p className="mt-3 text-xs text-slate-500">
+        Dicatat sebagai lot baru (FIFO): {unit} yang lebih dulu dibeli terjual duluan dengan modal lamanya.
+        {lots?.length ? ` Sisa lot sekarang: ${lots.map((l) => `${shortAmount(Number(l.qty_left))} @${rp(Number(l.unit_cost) * 1e6, 2)}/1M`).join(" · ")}.` : ""}
+      </p>
       <label className="mt-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
         <input type="checkbox" checked={addStock} onChange={(e) => setAddStock(e.target.checked)} className="accent-violet-600" />
         Tambah stok di Itemku (tiap nominal + berapa kali bisa dibeli dari {unit} ini, harga jual tetap)
       </label>
       {avgMode && (
         <label className="mt-2 block text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
-          <span className="block">{unit} di akun sebelum beli</span>
+          <span className="block">{unit} di akun sebelum beli (jadi lot awal bermodal lama, boleh kosong)</span>
           <input value={before} onChange={(e) => setBefore(e.target.value)} placeholder="mis. 20M" className={`${input} w-36`} />
         </label>
       )}
@@ -718,9 +749,9 @@ function PoolForm({
             <thead>
               <tr className="text-[11px] text-slate-500 text-left">
                 <th className="font-semibold pr-6 py-1">Dagangan</th>
-                <th className="font-semibold pr-6 py-1 text-right">Modal sekarang</th>
-                <th className="font-semibold pr-6 py-1 text-right">Modal baru</th>
-                <th className="font-semibold pr-6 py-1 text-right">Untung / unit</th>
+                <th className="font-semibold pr-6 py-1 text-right">Modal dijual sekarang</th>
+                <th className="font-semibold pr-6 py-1 text-right">Modal lot baru</th>
+                <th className="font-semibold pr-6 py-1 text-right">Untung / unit (lot baru)</th>
                 {addStock && <th className="font-semibold py-1 text-right">+Stok Itemku</th>}
               </tr>
             </thead>
@@ -731,7 +762,7 @@ function PoolForm({
                 return (
                   <tr key={p.product_id}>
                     <td className="pr-6 py-1 font-semibold">{p.name}</td>
-                    <td className="pr-6 py-1 text-right tabular-nums text-slate-500">{p.avg_cost == null ? "—" : rp(Number(p.avg_cost), 2)}</td>
+                    <td className="pr-6 py-1 text-right tabular-nums text-slate-500">{curPer == null ? "—" : rp(curPer * amount, 2)}</td>
                     <td className="pr-6 py-1 text-right tabular-nums font-bold">{rp(after, 2)}</td>
                     <td className={`pr-6 py-1 text-right tabular-nums ${net == null ? "" : tone(net)}`}>{net == null ? "—" : rp(net, 2)}</td>
                     {addStock && (

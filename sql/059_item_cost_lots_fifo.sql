@@ -1,0 +1,3 @@
+-- 059–061: modal FIFO Jual Item (lot per restock, fifo_take atomik & idempoten, item_restocks.lot_id).
+-- Sudah diterapkan lewat migrasi Supabase 059_item_cost_lots_fifo, 060_item_restocks_lot_id, 061_fifo_take_idempotent.
+-- Lot awal dibuat dari stok × modal rata-rata saat FIFO aktif (2027-01-01 07:13 UTC); Yen CALAMITY dari saldo akun stok.
