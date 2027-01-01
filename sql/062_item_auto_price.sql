@@ -1,0 +1,2 @@
+-- 062: Auto harga Jual Item — item_auto_price (aturan per dagangan), item_auto_price_log, item_discord_outbox.
+-- Sudah diterapkan lewat migrasi Supabase 062_item_auto_price. Logika: lib/autoPrice.ts.

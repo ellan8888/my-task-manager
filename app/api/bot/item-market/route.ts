@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isBotRequest } from "@/lib/auth";
 import { notify } from "@/lib/notify";
+import { runAutoPrice } from "@/lib/autoPrice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -207,5 +208,7 @@ export async function POST(req: Request) {
       await supabaseAdmin.from("item_market_games").update(upd).eq("game", game);
     }
   }
+  // Auto harga: harga pesaing game ini baru terbaca → dagangan yang auto-nya nyala dievaluasi (lib/autoPrice)
+  if (rows.length) await runAutoPrice({ game }).catch(() => []);
   return NextResponse.json({ success: true, received: rows.length });
 }

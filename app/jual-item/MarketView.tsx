@@ -109,6 +109,40 @@ type Own = {
   search_keyword?: string | null;
   avg_cost?: number | null;
 };
+type AutoRule = {
+  product_id: number;
+  enabled: boolean;
+  live: boolean;
+  ignore_shops: string[];
+  max_per_hour: number;
+  paused_until: string | null;
+  sim_price: number | null;
+  last: {
+    status?: string;
+    reason?: string;
+    target?: number;
+    floor?: number;
+    current?: number;
+    shop?: string;
+    shop_price?: number;
+    at_floor?: boolean;
+    at?: string;
+  } | null;
+};
+type AutoLog = {
+  id: number;
+  product_id: number;
+  live: boolean;
+  action: string;
+  old_price: number | null;
+  new_price: number | null;
+  floor_price: number | null;
+  shop: string | null;
+  shop_price: number | null;
+  note: string | null;
+  at: string;
+};
+type AutoData = { rules: AutoRule[]; log: AutoLog[]; floors: Record<string, number | null>; enabled_total: number };
 type Data = {
   game: string;
   games: (MarketGame & { own_items?: number })[];
@@ -139,6 +173,8 @@ function MarketInner() {
   const [onlyOurs, setOnlyOurs] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   const [jobs, setJobs] = useState<PriceJob[]>([]);
+  const [auto, setAuto] = useState<AutoData | null>(null);
+  const toast = useToast();
 
   // antrean ubah harga (dikerjakan tokoku-bot) — dicek ulang tiap 3 dtk selama ada yang belum selesai
   const loadJobs = useCallback(async () => {
@@ -160,8 +196,42 @@ function MarketInner() {
     const t = setTimeout(loadJobs, 0);
     return () => clearTimeout(t);
   }, [loadJobs]);
+  // Auto harga (lib/autoPrice): aturan per dagangan + riwayat, untuk game yang sedang dibuka
+  const ownGameId = data?.own?.[0]?.game_id ?? null;
+  const loadAuto = useCallback(async () => {
+    if (!ownGameId) return;
+    try {
+      const j = await fetch(`/api/jual-item/auto-price?game_id=${ownGameId}`, { cache: "no-store" }).then((r) => r.json());
+      if (j.success) setAuto(j);
+    } catch {
+      /* diam */
+    }
+  }, [ownGameId]);
+  const scannedAt = data?.scanned_at;
+  const jobsSig = jobs[0] ? `${jobs[0].id}:${jobs[0].status}` : "";
+  useEffect(() => {
+    const t = setTimeout(loadAuto, 0);
+    return () => clearTimeout(t);
+  }, [loadAuto, scannedAt, jobsSig]);
+  const saveAuto = useCallback(
+    async (body: Record<string, unknown>, okMsg?: string) => {
+      try {
+        const j = await fetch("/api/jual-item/auto-price", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }).then((r) => r.json());
+        if (!j.success) throw new Error(j.message || "Gagal");
+        if (okMsg) toast.success(okMsg);
+        loadAuto();
+        loadJobs();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [loadAuto, loadJobs, toast],
+  );
   const busyJobs = jobs.some((j) => j.status === "pending" || j.status === "running");
-  const toast = useToast();
   const queuePrice = useCallback(
     async (own: Own, price: number, from?: string) => {
       try {
@@ -317,6 +387,20 @@ function MarketInner() {
 
   return (
     <div className="space-y-4">
+      {auto && auto.enabled_total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm dark:border-violet-500/30 dark:bg-violet-500/10">
+          <span className="text-violet-900 dark:text-violet-200">
+            <i className="fa-solid fa-robot mr-2"></i>
+            Auto harga nyala di <b>{auto.enabled_total}</b> dagangan (semua game)
+          </span>
+          <button
+            onClick={() => saveAuto({ action: "off_all" }, "Semua auto harga dimatikan")}
+            className="press rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50 dark:bg-slate-900 dark:ring-rose-500/30"
+          >
+            Matikan semua
+          </button>
+        </div>
+      )}
       {/* pilihan game */}
       <div className="flex flex-wrap items-center gap-3 justify-between">
         <GamePicker games={data.games} game={data.game} onPick={pickGame} />
@@ -484,6 +568,17 @@ function MarketInner() {
                   }
                 />
               )}
+              {g.mine.map((o) => (
+                <AutoPanel
+                  key={`auto-${o.product_id}`}
+                  own={o}
+                  rule={auto?.rules.find((r) => Number(r.product_id) === Number(o.product_id))}
+                  floor={auto?.floors[String(o.product_id)] ?? null}
+                  log={(auto?.log || []).filter((l) => Number(l.product_id) === Number(o.product_id))}
+                  now={now}
+                  onSave={saveAuto}
+                />
+              ))}
               {g.rows.filter((r) => !r.is_own).length === 0 && (
                 <p className="mt-3 text-xs text-slate-500">
                   {g.k.startsWith("own:")
@@ -525,6 +620,30 @@ function MarketInner() {
                               {r.is_own ? "Allan CH Store (kita)" : r.shop || "toko ?"}
                             </a>
                             <p className="text-[11px] text-slate-500 truncate max-w-[220px]">{r.name}</p>
+                            {(() => {
+                              const rule = mine0 && auto?.rules.find((x) => Number(x.product_id) === Number(mine0.product_id));
+                              if (!rule?.enabled || r.is_own || !r.shop) return null;
+                              const sk = r.shop.toLowerCase().replace(/\s+/g, " ").trim();
+                              const ignored = rule.ignore_shops.includes(sk);
+                              return (
+                                <button
+                                  onClick={() =>
+                                    saveAuto(
+                                      {
+                                        product_id: mine0!.product_id,
+                                        ignore_shops: ignored ? rule.ignore_shops.filter((x) => x !== sk) : [...rule.ignore_shops, sk],
+                                      },
+                                      ignored ? `${r.shop} diikuti lagi` : `${r.shop} tidak diikuti auto harga`,
+                                    )
+                                  }
+                                  className={`mt-0.5 text-[11px] font-semibold ${ignored ? "text-rose-600 dark:text-rose-400" : "text-slate-400 hover:text-rose-600"}`}
+                                  title={ignored ? "Toko ini tidak diikuti auto harga — klik untuk ikuti lagi" : "Auto harga tidak mengikuti toko ini"}
+                                >
+                                  <i className={`fa-solid ${ignored ? "fa-eye-slash" : "fa-eye"} mr-1`}></i>
+                                  {ignored ? "diabaikan auto" : "abaikan"}
+                                </button>
+                              );
+                            })()}
                           </td>
                           <td className="py-2 pr-2 text-right tabular-nums">
                             {rp(r.price)}
@@ -621,6 +740,153 @@ function MarketInner() {
     </div>
   );
 }
+
+// ── Auto harga satu dagangan kita (ikuti toko termurah −1, tidak di bawah modal bersih) ──
+const AUTO_ACTION: Record<string, { label: string; cls: string; icon: string }> = {
+  turun: { label: "turun", cls: "text-sky-600 dark:text-sky-400", icon: "fa-arrow-trend-down" },
+  naik: { label: "naik", cls: "text-emerald-600 dark:text-emerald-400", icon: "fa-arrow-trend-up" },
+  minimum: { label: "minimum", cls: "text-rose-600 dark:text-rose-400", icon: "fa-hand" },
+  rem: { label: "rem", cls: "text-amber-600 dark:text-amber-400", icon: "fa-circle-pause" },
+  lanjut: { label: "info", cls: "text-slate-500", icon: "fa-circle-info" },
+};
+
+function AutoPanel({
+  own,
+  rule,
+  floor,
+  log,
+  now,
+  onSave,
+}: {
+  own: Own;
+  rule: AutoRule | undefined;
+  floor: number | null;
+  log: AutoLog[];
+  now: number;
+  onSave: (body: Record<string, unknown>, okMsg?: string) => void;
+}) {
+  const [showLog, setShowLog] = useState(false);
+  const on = !!rule?.enabled;
+  const live = !!rule?.live;
+  const paused = !!rule?.paused_until && Date.parse(rule.paused_until) > now;
+  const last = rule?.last;
+  const jam = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <div className={`mt-3 rounded-xl border px-3 py-2.5 text-xs ${on ? "border-violet-300 bg-violet-50/60 dark:border-violet-500/40 dark:bg-violet-500/10" : "border-slate-200 dark:border-slate-800"}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
+          <input
+            type="checkbox"
+            className="accent-violet-600"
+            checked={on}
+            disabled={floor == null && !on}
+            onChange={(e) =>
+              onSave(
+                { product_id: own.product_id, enabled: e.target.checked },
+                e.target.checked ? `Auto harga ${own.name} nyala${live ? "" : " (simulasi)"}` : `Auto harga ${own.name} mati`,
+              )
+            }
+          />
+          <i className="fa-solid fa-robot text-violet-600"></i>
+          Auto harga{g_mineLabel(own)}
+        </label>
+        {on && (
+          <div className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+            {[false, true].map((v) => (
+              <button
+                key={String(v)}
+                onClick={() =>
+                  v !== live &&
+                  onSave(
+                    { product_id: own.product_id, live: v },
+                    v ? "Mode sungguhan: harga Itemku akan diubah otomatis" : "Kembali ke simulasi",
+                  )
+                }
+                className={`rounded-md px-2 py-1 font-semibold ${v === live ? (v ? "bg-violet-600 text-white" : "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900") : "text-slate-500"}`}
+              >
+                {v ? "Sungguhan" : "Simulasi"}
+              </button>
+            ))}
+          </div>
+        )}
+        <span className="text-slate-500">
+          minimum <b className="tabular-nums text-slate-700 dark:text-slate-200">{floor == null ? "—" : rp(floor)}</b>
+          {floor == null ? " (isi modal di Restock dulu)" : " (harga bersih = modal)"}
+        </span>
+        {log.length > 0 && (
+          <button onClick={() => setShowLog((v) => !v)} className="ml-auto font-semibold text-violet-600 dark:text-violet-400">
+            {showLog ? "Tutup riwayat" : `Riwayat (${log.length})`}
+          </button>
+        )}
+      </div>
+      {on && last && (
+        <p className="mt-1.5 text-slate-600 dark:text-slate-300">
+          {!live && <span className="mr-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">SIMULASI</span>}
+          {last.target != null && last.current != null && last.target !== last.current && last.status !== "tetap" ? (
+            <>
+              {rp(last.current)} → <b>{rp(last.target)}</b> ·{" "}
+            </>
+          ) : last.current != null ? (
+            <>
+              harga {live ? "" : "simulasi "}
+              <b>{rp(last.current)}</b> ·{" "}
+            </>
+          ) : null}
+          {last.reason}
+          {last.shop && last.shop_price != null ? ` · termurah ${last.shop} ${rp(last.shop_price)}` : ""}
+          {last.at ? <span className="text-slate-400"> · {when(last.at, now)}</span> : null}
+        </p>
+      )}
+      {on && paused && (
+        <p className="mt-1.5 font-semibold text-amber-700 dark:text-amber-400">
+          <i className="fa-solid fa-circle-pause mr-1"></i>
+          Rem: ditahan sampai {jam(rule!.paused_until!)} (sudah {rule!.max_per_hour}× berubah dalam 1 jam).{" "}
+          <button onClick={() => onSave({ product_id: own.product_id, resume: true }, "Rem dilepas")} className="underline">
+            Lepas rem sekarang
+          </button>
+        </p>
+      )}
+      {on && (rule?.ignore_shops.length || 0) > 0 && (
+        <p className="mt-1.5 text-slate-500">
+          Tidak diikuti:{" "}
+          {rule!.ignore_shops.map((sh) => (
+            <button
+              key={sh}
+              onClick={() => onSave({ product_id: own.product_id, ignore_shops: rule!.ignore_shops.filter((x) => x !== sh) }, `${sh} diikuti lagi`)}
+              className="mr-1 rounded-full bg-white px-2 py-0.5 font-semibold text-slate-600 ring-1 ring-slate-200 hover:text-rose-600 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
+              title="Klik untuk ikuti lagi"
+            >
+              {sh} <i className="fa-solid fa-xmark ml-0.5"></i>
+            </button>
+          ))}
+        </p>
+      )}
+      {showLog && (
+        <ul className="mt-2 max-h-56 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+          {log.map((l) => {
+            const a = AUTO_ACTION[l.action] || AUTO_ACTION.lanjut;
+            return (
+              <li key={l.id} className="flex items-start gap-2 py-1.5">
+                <i className={`fa-solid ${a.icon} mt-0.5 ${a.cls}`}></i>
+                <span className="flex-1">
+                  {!l.live && <span className="mr-1 text-[10px] font-bold text-slate-500">SIM</span>}
+                  {l.old_price != null && l.new_price != null ? (
+                    <b className="tabular-nums">
+                      {rp(Number(l.old_price))} → {rp(Number(l.new_price))}
+                    </b>
+                  ) : null}{" "}
+                  <span className="text-slate-500">{l.note}</span>
+                </span>
+                <span className="whitespace-nowrap text-slate-400">{when(l.at, now)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+const g_mineLabel = (o: Own) => (o.name ? ` · ${String(o.name).split("|")[0].trim()}` : "");
 
 // ── Kata cari satu dagangan kita (mode cari per item kita) ───────────────
 type PriceJob = {

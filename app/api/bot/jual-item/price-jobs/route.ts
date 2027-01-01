@@ -1,5 +1,5 @@
 // app/api/bot/jual-item/price-jobs/route.ts — tokoku-bot mengambil & melaporkan antrean ubah harga.
-//   GET  → perintah "pending" (ditandai "running"); perintah "running" > 3 menit dianggap macet → diambil lagi
+//   GET  → perintah "pending" (+ discord: pesan Discord yang belum terkirim) (ditandai "running"); perintah "running" > 3 menit dianggap macet → diambil lagi
 //   POST { id, ok, message?, old_price?, price? } → hasil; berhasil → harga di item_own_products ikut diperbarui
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -24,8 +24,18 @@ export async function GET(req: Request) {
       .update({ status: "running", started_at: new Date().toISOString() })
       .in("id", jobs.map((j) => j.id));
   }
+  // pesan Discord dari server (Auto harga) — dikirim tokoku-bot ke webhook channel-nya (webhook hanya ada di PC)
+  const { data: outbox } = await supabaseAdmin
+    .from("item_discord_outbox")
+    .select("id, channel, title, body, color, created_at")
+    .is("sent_at", null)
+    .order("id", { ascending: true })
+    .limit(5);
+  if (outbox?.length)
+    await supabaseAdmin.from("item_discord_outbox").update({ sent_at: new Date().toISOString() }).in("id", outbox.map((m) => m.id));
   return NextResponse.json({
     success: true,
+    discord: outbox || [],
     data: jobs.map((j) => ({
       id: j.id,
       kind: j.kind || "price",
