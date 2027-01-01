@@ -1,6 +1,6 @@
 // app/api/jual-item/auto-price/route.ts — aturan Auto harga (Pasar), khusus superadmin.
 //   GET  ?game_id=…   → aturan dagangan game itu + riwayat auto 50 terakhir
-//   POST { product_id, enabled?, live?, ignore_shops?, resume? }  → simpan aturan lalu langsung dievaluasi
+//   POST { product_id, enabled?, live?, ignore_shops?, follow_shop? ("" = termurah), resume? }  → simpan aturan lalu langsung dievaluasi
 //   POST { action: "off_all" }                                  → matikan semua auto harga
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -69,6 +69,10 @@ export async function POST(req: Request) {
   }
   if (Array.isArray(b.ignore_shops)) {
     row.ignore_shops = [...new Set(b.ignore_shops.map((x: unknown) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim()).filter(Boolean))].slice(0, 50);
+  }
+  if (b.follow_shop !== undefined) {
+    const f = typeof b.follow_shop === "string" ? b.follow_shop.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    row.follow_shop = f || null;
   }
   if (b.resume === true) row.paused_until = null;
   const { error } = await supabaseAdmin.from("item_auto_price").upsert(row, { onConflict: "product_id" });

@@ -3,6 +3,8 @@
 //   Dijalankan tiap kali worker Pasar mengirim harga pesaing satu game (app/api/bot/item-market) dan saat aturan diubah.
 //   Per dagangan (item_auto_price):
 //     target = harga per satuan toko termurah (bukan kita, bukan toko yang diabaikan, stok tidak 0) × isi dagangan kita − 1
+//     follow_shop diisi → yang diikuti toko itu saja (harga termurahnya di item ini −1), walau ada toko lain yang lebih
+//               murah; toko itu tidak terbaca (habis / hilang) → harga dibiarkan tetap.
 //     minimum = modal FIFO ÷ porsi bersih (Item 87%, Currency 94% — potongan Itemku, dibulatkan ke atas) → harga bersih
 //               tidak pernah di bawah modal. Target di bawah minimum → dipakai minimum.
 //     naik juga: pesaing yang lebih murah hilang / naik → harga kita ikut naik ke termurah berikutnya −1.
@@ -42,6 +44,7 @@ type Rule = {
   max_per_hour: number | null;
   paused_until: string | null;
   sim_price: number | null;
+  follow_shop: string | null;
 };
 type Own = {
   product_id: number;
@@ -156,7 +159,14 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
   if (odd.length) rivals.splice(0, rivals.length, ...rivals.filter((l) => !odd.includes(l)));
   const oddNote = odd.length ? ` · ${odd.length} harga tidak wajar diabaikan (${odd.map((l) => l.shop || "?").slice(0, 3).join(", ")})` : "";
   const current = rule.live ? Number(own.price) : Number(rule.sim_price ?? own.price);
-  const base = { floor, current, live: rule.live };
+  const base = { floor, current, live: rule.live, follow_shop: rule.follow_shop || null };
+  if (rule.follow_shop) {
+    const want = shopKey(rule.follow_shop);
+    const theirs = rivals.filter((l) => shopKey(l.shop) === want);
+    if (!theirs.length)
+      return setLast({ ...base, status: "tetap", reason: `${rule.follow_shop} tidak sedang menjual item ini (habis / tidak terbaca) — harga tetap` + oddNote });
+    rivals.splice(0, rivals.length, ...theirs);
+  }
   if (!key || !rivals.length) return setLast({ ...base, status: "tetap", reason: "tidak ada pesaing untuk diikuti" + oddNote });
 
   const top = rivals[0];

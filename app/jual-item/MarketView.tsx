@@ -117,6 +117,7 @@ type AutoRule = {
   max_per_hour: number;
   paused_until: string | null;
   sim_price: number | null;
+  follow_shop: string | null;
   last: {
     status?: string;
     reason?: string;
@@ -625,7 +626,25 @@ function MarketInner() {
                               if (!rule?.enabled || r.is_own || !r.shop) return null;
                               const sk = r.shop.toLowerCase().replace(/\s+/g, " ").trim();
                               const ignored = rule.ignore_shops.includes(sk);
+                              const followed = rule.follow_shop === sk;
                               return (
+                                <span className="mt-0.5 flex flex-wrap gap-x-3">
+                                <button
+                                  onClick={() =>
+                                    saveAuto(
+                                      followed
+                                        ? { product_id: mine0!.product_id, follow_shop: "" }
+                                        : { product_id: mine0!.product_id, follow_shop: sk, ignore_shops: rule.ignore_shops.filter((x) => x !== sk) },
+                                      followed ? "Auto harga kembali ikuti toko termurah" : `Auto harga ikuti ${r.shop} −1`,
+                                    )
+                                  }
+                                  className={`text-[11px] font-semibold ${followed ? "text-violet-600 dark:text-violet-400" : "text-slate-400 hover:text-violet-600"}`}
+                                  title={followed ? "Auto harga mengikuti toko ini — klik untuk kembali ke toko termurah" : "Auto harga ikuti harga toko ini −1"}
+                                >
+                                  <i className="fa-solid fa-crosshairs mr-1"></i>
+                                  {followed ? "diikuti auto" : "ikuti toko ini"}
+                                </button>
+                                {!followed && (
                                 <button
                                   onClick={() =>
                                     saveAuto(
@@ -636,12 +655,14 @@ function MarketInner() {
                                       ignored ? `${r.shop} diikuti lagi` : `${r.shop} tidak diikuti auto harga`,
                                     )
                                   }
-                                  className={`mt-0.5 text-[11px] font-semibold ${ignored ? "text-rose-600 dark:text-rose-400" : "text-slate-400 hover:text-rose-600"}`}
+                                  className={`text-[11px] font-semibold ${ignored ? "text-rose-600 dark:text-rose-400" : "text-slate-400 hover:text-rose-600"}`}
                                   title={ignored ? "Toko ini tidak diikuti auto harga — klik untuk ikuti lagi" : "Auto harga tidak mengikuti toko ini"}
                                 >
                                   <i className={`fa-solid ${ignored ? "fa-eye-slash" : "fa-eye"} mr-1`}></i>
                                   {ignored ? "diabaikan auto" : "abaikan"}
                                 </button>
+                                )}
+                                </span>
                               );
                             })()}
                           </td>
@@ -835,6 +856,23 @@ function AutoPanel({
           {last.reason}
           {last.shop && last.shop_price != null ? ` · termurah ${last.shop} ${rp(last.shop_price)}` : ""}
           {last.at ? <span className="text-slate-400"> · {when(last.at, now)}</span> : null}
+        </p>
+      )}
+      {on && (
+        <p className="mt-1.5 text-slate-600 dark:text-slate-300">
+          Ikuti:{" "}
+          {rule?.follow_shop ? (
+            <>
+              <b className="text-violet-700 dark:text-violet-300">{rule.follow_shop}</b> −1{" "}
+              <button onClick={() => onSave({ product_id: own.product_id, follow_shop: "" }, "Auto harga kembali ikuti toko termurah")} className="ml-1 font-semibold text-slate-400 underline hover:text-violet-600">
+                ganti ke toko termurah
+              </button>
+            </>
+          ) : (
+            <>
+              <b>toko termurah</b> −1 <span className="text-slate-400">(pilih toko tertentu lewat &quot;ikuti toko ini&quot; di tabel)</span>
+            </>
+          )}
         </p>
       )}
       {on && paused && (

@@ -1,0 +1,1 @@
+-- 063: item_auto_price.follow_shop (null = toko termurah). Diterapkan lewat migrasi Supabase 063.
