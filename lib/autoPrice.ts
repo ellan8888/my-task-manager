@@ -19,6 +19,7 @@ import { notify } from "@/lib/notify";
 const NET_ITEM = 0.87;
 const NET_CURRENCY = 0.94;
 const HOUR = 3600_000;
+const MAX_RISE = 0.25; // naik maksimal +25% per perubahan
 
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9+]+/g, " ").replace(/\s+/g, " ").trim();
 const shopKey = (s: unknown) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -45,6 +46,7 @@ type Rule = {
   paused_until: string | null;
   sim_price: number | null;
   follow_shop: string | null;
+  last: Record<string, unknown> | null;
 };
 type Own = {
   product_id: number;
@@ -172,9 +174,29 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
   const top = rivals[0];
   const follow = Math.max(1, Math.round(Number(top.unit_price) * f) - 1);
   const atFloor = follow < floor;
-  const target = atFloor ? floor : follow;
+  let target = atFloor ? floor : follow;
   const shop = top.shop || "toko ?";
   const shopPrice = Math.round(Number(top.unit_price) * f);
+  // Naik dijaga (kejadian 2 Jan: toko termurah hilang sebentar dari pembacaan → 10M Yen naik Rp4.199 → Rp74.999):
+  //   • naik maksimal +25% per perubahan;
+  //   • naik baru dijalankan kalau pembacaan berikutnya (≤ 30 menit) masih menunjukkan naik dari harga yang sama.
+  let capped = false;
+  if (target > current && current > 0) {
+    const cap = Math.floor(current * (1 + MAX_RISE));
+    if (target > cap) {
+      target = cap;
+      capped = true;
+    }
+    const prev = rule.last || {};
+    const confirmed =
+      prev.status === "cek_naik" && Number(prev.rise_from) === current && prev.at && Date.parse(String(prev.at)) > now - 30 * 60_000;
+    if (!confirmed) {
+      return setLast({
+        ...base, target, shop, shop_price: shopPrice, status: "cek_naik", rise_from: current,
+        reason: `akan naik ke ${rp(target)} (ikuti ${shop}) kalau pembacaan berikutnya masih sama` + oddNote,
+      });
+    }
+  }
   const last = { ...base, target, shop, shop_price: shopPrice, at_floor: atFloor };
 
   if (target === current) {
@@ -245,7 +267,11 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
     if (error) return setLast({ ...last, status: "gagal", reason: error.message });
     jobId = job.id;
   }
-  const note = atFloor ? `${shop} ${rp(shopPrice)} di bawah modal → berhenti di minimum` : `ikuti ${shop} −1`;
+  const note = atFloor
+    ? `${shop} ${rp(shopPrice)} di bawah modal → berhenti di minimum`
+    : capped
+      ? `naik bertahap (maks +25%) menuju ${shop} ${rp(shopPrice)}`
+      : `ikuti ${shop} −1`;
   await supabaseAdmin.from("item_auto_price_log").insert({
     product_id: own.product_id, game_id: own.game_id, product_name: name, live: rule.live, action,
     old_price: current, new_price: target, floor_price: floor, shop, shop_price: shopPrice, note, job_id: jobId,
