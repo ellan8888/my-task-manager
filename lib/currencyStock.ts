@@ -33,7 +33,7 @@ export type CurrencySyncResult = {
 
 export async function syncCurrencyStock(gameId: number): Promise<CurrencySyncResult | null> {
   const pool = `cur:${gameId}`;
-  const { data: cfg } = await supabaseAdmin.from("item_stock_sync").select("enabled, warned_at").eq("pool", pool).maybeSingle();
+  const { data: cfg } = await supabaseAdmin.from("item_stock_sync").select("enabled, warned_at, last").eq("pool", pool).maybeSingle();
   if (!cfg?.enabled) return null;
 
   const { data: prodRows } = await supabaseAdmin
@@ -108,9 +108,14 @@ export async function syncCurrencyStock(gameId: number): Promise<CurrencySyncRes
     .eq("pool", pool)
     .gte("created_at", new Date(Date.now() - 20 * 60_000).toISOString())
     .limit(1);
+  // selisih harus bertahan ≥ 30 menit (Yen restock masuk akun dulu, pencatatan di Restock menyusul)
+  let mismatchSince: string | null = null;
   if (fromRecord != null && fromAccount != null && !newLot?.length) {
     const diff = Math.abs(fromRecord - fromAccount);
-    const big = diff > Math.max(5_000_000, 0.1 * Math.max(recordLeft || 0, accountYen || 0));
+    const isBig = diff > Math.max(5_000_000, 0.1 * Math.max(recordLeft || 0, accountYen || 0));
+    const prevSince = (cfg.last as { mismatch_since?: string } | null)?.mismatch_since || null;
+    mismatchSince = isBig ? prevSince || new Date().toISOString() : null;
+    const big = isBig && Date.parse(mismatchSince!) < Date.now() - 30 * 60_000;
     const quiet = cfg.warned_at && Date.parse(cfg.warned_at) > Date.now() - 6 * 3600_000;
     if (big && !quiet) {
       const lower = fromAccount < fromRecord ? "akun" : "catatan";
@@ -154,7 +159,7 @@ export async function syncCurrencyStock(gameId: number): Promise<CurrencySyncRes
     });
     if (!error) jobs++;
   }
-  const res = { ...base, available, targets, jobs };
+  const res = { ...base, available, targets, jobs, mismatch_since: mismatchSince };
   await supabaseAdmin.from("item_stock_sync").update({ last: { ...res, at: new Date().toISOString() }, updated_at: new Date().toISOString() }).eq("pool", pool);
   return res;
 }
