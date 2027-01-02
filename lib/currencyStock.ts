@@ -100,8 +100,15 @@ export async function syncCurrencyStock(gameId: number): Promise<CurrencySyncRes
   }
   const available = Math.max(0, Math.min(...cands));
 
-  // peringatan selisih catatan vs akun
-  if (fromRecord != null && fromAccount != null) {
+  // peringatan selisih catatan vs akun — tidak dalam 20 menit setelah restock Yen (Yen biasanya masuk akun dulu,
+  // baru dicatat di Restock; selisih sesaat itu bukan masalah)
+  const { data: newLot } = await supabaseAdmin
+    .from("item_cost_lots")
+    .select("id")
+    .eq("pool", pool)
+    .gte("created_at", new Date(Date.now() - 20 * 60_000).toISOString())
+    .limit(1);
+  if (fromRecord != null && fromAccount != null && !newLot?.length) {
     const diff = Math.abs(fromRecord - fromAccount);
     const big = diff > Math.max(5_000_000, 0.1 * Math.max(recordLeft || 0, accountYen || 0));
     const quiet = cfg.warned_at && Date.parse(cfg.warned_at) > Date.now() - 6 * 3600_000;
