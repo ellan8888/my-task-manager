@@ -188,6 +188,22 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
   //   • naik baru dijalankan kalau pembacaan berikutnya (≤ 30 menit) masih menunjukkan naik dari harga yang sama.
   let capped = false;
   if (target > current && current > 0) {
+    // data pesaing tidak lengkap (pembacaan Pasar hanya menemukan sebagian toko yang 24 jam terakhir terlihat)
+    // → jangan naik: toko yang lebih murah mungkin hanya tidak terbaca (kejadian 2 Jan: Scythemaster naik ke Rp11.999)
+    const { count: known24 } = await supabaseAdmin
+      .from("item_market")
+      .select("product_id", { count: "exact", head: true })
+      .eq("game", game)
+      .eq("is_own", false)
+      .gte("last_seen", new Date(now - 24 * HOUR).toISOString())
+      .eq("item_key", key);
+    const activeRivals = listings.filter((l) => keyOf(l) === key && !l.is_own && !ownIds.has(Number(l.product_id))).length;
+    if ((known24 || 0) >= 4 && activeRivals < (known24 || 0) * 0.5) {
+      return setLast({
+        ...base, target, shop, shop_price: shopPrice, status: "tetap",
+        reason: `tidak naik: baru ${activeRivals} dari ${known24} toko pesaing terbaca — menunggu data lengkap` + oddNote,
+      });
+    }
     const cap = Math.floor(current * (1 + MAX_RISE));
     if (target > cap) {
       target = cap;
