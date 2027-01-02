@@ -55,6 +55,7 @@ type Restock = {
   avg_before: number | null;
   avg_after: number;
   note: string | null;
+  lot_id?: number | null;
   created_by: string | null;
   created_at: string;
 };
@@ -928,13 +929,29 @@ function History({ restocks, names, reload }: { restocks: Restock[]; names: Map<
                 <p className="font-semibold text-slate-800 dark:text-slate-100">
                   {r.product_name || names.get(r.product_id)}{" "}
                   <span className="text-xs font-normal text-slate-500">
-                    {r.kind === "set" ? "· modal diatur" : `· +${r.qty.toLocaleString("id-ID")} unit`}
+                    {/^beli .*sekaligus/i.test(r.note || "")
+                      ? "· beli sekaligus"
+                      : r.kind === "set"
+                        ? "· modal diatur"
+                        : `· +${r.qty.toLocaleString("id-ID")} unit`}
                   </span>
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
                   {r.currency === "USDT" ? `${usdt(Number(r.price))}/unit (kurs Rp${Math.round(Number(r.rate)).toLocaleString("id-ID")}) = ` : ""}
-                  {rp(Number(r.cost_idr), 2)}/unit · modal {r.avg_before != null ? `${rp(Number(r.avg_before), 2)} → ` : ""}
-                  <b>{rp(Number(r.avg_after), 2)}</b>
+                  {r.lot_id && !(r.kind === "set" && !/^beli .*sekaligus/i.test(r.note || "")) ? (
+                    // FIFO: pembelian = lot baru; modal yang dijual baru pindah ke lot ini setelah stok lama habis
+                    <>
+                      modal pembelian ini <b>{rp(Number(r.cost_idr), 2)}/unit</b>
+                      {r.avg_before != null && Number(r.avg_before) !== Number(r.cost_idr)
+                        ? ` · dipakai setelah stok lama (modal ${rp(Number(r.avg_before), 2)}) habis`
+                        : ""}
+                    </>
+                  ) : (
+                    <>
+                      {rp(Number(r.cost_idr), 2)}/unit · modal {r.avg_before != null ? `${rp(Number(r.avg_before), 2)} → ` : ""}
+                      <b>{rp(Number(r.avg_after), 2)}</b>
+                    </>
+                  )}
                   {r.note ? ` · ${r.note}` : ""}
                 </p>
                 <p className="text-[11px] text-slate-400">
