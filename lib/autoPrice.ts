@@ -61,6 +61,7 @@ type Own = {
 };
 type Listing = {
   product_id: number;
+  item_label?: string | null;
   shop: string | null;
   is_own: boolean;
   kind: string | null;
@@ -105,7 +106,7 @@ export async function runAutoPrice(opt: { game?: string; productId?: number }) {
   for (const [game, list] of byGame) {
     const { data: rows } = await supabaseAdmin
       .from("item_market")
-      .select("product_id, shop, is_own, kind, fruit, item_key, price, unit_price, stock")
+      .select("product_id, shop, is_own, kind, fruit, item_key, item_label, price, unit_price, stock")
       .eq("game", game)
       .eq("active", true)
       .limit(5000);
@@ -139,6 +140,11 @@ async function decide(game: string, rule: Rule, own: Own, listings: Listing[], o
   if (!key) {
     const term = String(own.search_keyword || "").split(",")[0].trim() || String(own.name || "").split("|")[0].trim();
     key = term ? "q:" + norm(term).slice(0, 150) : "";
+    // belum ada hasil cari sendiri → kelompok pesaing yang nama itemnya sama persis (mis. "gear:glacier_leash")
+    if (key && !listings.some((l) => keyOf(l) === key)) {
+      const hit = listings.find((l) => !l.is_own && l.item_label && norm(String(l.item_label)) === norm(term));
+      if (hit) key = keyOf(hit);
+    }
   }
   const f = mine && mine.price && mine.unit_price ? Number(mine.price) / Number(mine.unit_price) : 1;
   const ignore = new Set((rule.ignore_shops || []).map(shopKey));

@@ -325,7 +325,13 @@ function MarketInner() {
       // produk kita tidak tampil di Itemku (mis. stok 0) → cocokkan lewat kata cari, sama seperti worker ("q:<kata>")
       if (!l) {
         const term = (o.search_keyword || "").split(",")[0].trim() || String(o.name || "").split("|")[0].trim();
-        const qk = "q:" + normTerm(term).slice(0, 150);
+        let qk = "q:" + normTerm(term).slice(0, 150);
+        // belum ada hasil cari sendiri → pakai kelompok pesaing yang nama itemnya sama persis (mis. "gear:glacier_leash")
+        if (term && !m.has(qk)) {
+          const want = normTerm(term);
+          const hit = listings.find((r) => !r.is_own && r.item_label && normTerm(r.item_label) === want);
+          if (hit) qk = keyOf(hit);
+        }
         if (term && m.has(qk)) {
           k = qk;
           // tampilkan juga sebagai baris "Allan CH Store (kita)" di tabel pesaing, dari data Tokoku

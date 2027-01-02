@@ -136,11 +136,24 @@ export async function POST(req: Request) {
           .eq("game_id", g.itemku_game_id)
           .eq("active", true);
         const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9+]+/g, " ").replace(/\s+/g, " ").trim();
+        // nama item pesaing → kelompoknya (produk kita yang belum muncul di pencarian ikut kelompok bernama sama)
+        const { data: labels } = await supabaseAdmin
+          .from("item_market")
+          .select("kind, fruit, item_key, item_label")
+          .eq("game", game)
+          .eq("active", true)
+          .not("item_label", "is", null)
+          .limit(5000);
+        const keyByLabel = new Map<string, string>();
+        for (const r of labels || []) {
+          const lk = norm(String(r.item_label));
+          if (lk && !keyByLabel.has(lk)) keyByLabel.set(lk, kindKey(r.kind, r.fruit, r.item_key));
+        }
         for (const o of tk || []) {
           if (!/^(item|currency)\b/i.test(String(o.type_name || "").trim()) || o.price == null) continue;
           const term = String(o.search_keyword || "").split(",")[0].trim() || String(o.name || "").split("|")[0].trim();
           if (!term) continue;
-          const k = "q:" + norm(term).slice(0, 150);
+          const k = keyByLabel.get(norm(term)) || "q:" + norm(term).slice(0, 150);
           const u = Number(o.price);
           if (Number.isFinite(u) && !ourBest.has(k)) ourBest.set(k, u);
         }
